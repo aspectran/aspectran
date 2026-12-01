@@ -30,8 +30,10 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.SocketException;
 import java.nio.channels.ClosedChannelException;
 import java.util.concurrent.TimeoutException;
 
@@ -41,7 +43,6 @@ import java.util.concurrent.TimeoutException;
  * <p>This class handles {@link OnOpen}, {@link OnClose}, and {@link OnError} events,
  * provides a hook for authorization ({@link #checkAuthorized}), and manages a
  * logging context for endpoint activities.
- * </p>
  *
  * <p>Created: 2025-03-24</p>
  */
@@ -122,7 +123,8 @@ public abstract class AbstractEndpoint extends InstantActivitySupport {
     @OnError
     public void doOnError(@NonNull Session session, Throwable error) {
         setLoggingGroup();
-        if (!ExceptionUtils.hasCause(error, ClosedChannelException.class, TimeoutException.class)) {
+        if (!ExceptionUtils.hasCause(error, ClosedChannelException.class, TimeoutException.class,
+                SocketException.class, EOFException.class)) {
             logger.warn("Error in websocket session: {}", session.getId(), error);
         }
         try {
