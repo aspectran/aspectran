@@ -19,8 +19,8 @@ import com.aspectran.core.component.bean.ablility.DisposableBean;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.jetty.server.servlet.JettyWebAppContext;
 import com.aspectran.utils.StringUtils;
-import org.eclipse.jetty.ee10.servlet.SessionHandler;
-import org.eclipse.jetty.ee10.webapp.WebAppContext;
+import org.eclipse.jetty.ee11.servlet.SessionHandler;
+import org.eclipse.jetty.ee11.webapp.WebAppContext;
 import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.NetworkConnectionLimit;
@@ -43,7 +43,7 @@ import java.util.stream.Collectors;
  * <p>This class extends the standard Jetty {@link Server} and integrates with Aspectran's
  * bean lifecycle by implementing {@link InitializableBean} and {@link DisposableBean}.
  * This allows the server to be started and stopped automatically along with the
- * Aspectran application context.</p>
+ * Aspectran application context.
  *
  * <p>Created: 2016. 12. 22.</p>
  */

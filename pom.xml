@@ -19,7 +19,7 @@
 
     <groupId>com.aspectran</groupId>
     <artifactId>aspectran-project</artifactId>
-    <version>9.8.5-SNAPSHOT</version>
+    <version>9.9.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Aspectran Project</name>
@@ -126,12 +126,12 @@
         <slf4j.version>2.0.20</slf4j.version>
         <log4j-to-slf4j.version>2.26.1</log4j-to-slf4j.version>
 
-        <jakarta.servlet.api.version>6.0.0</jakarta.servlet.api.version>
-        <jakarta.servlet.jsp.api.version>3.1.1</jakarta.servlet.jsp.api.version>
+        <jakarta.servlet.api.version>6.1.0</jakarta.servlet.api.version>
+        <jakarta.servlet.jsp.api.version>4.0.0</jakarta.servlet.jsp.api.version>
         <jakarta.servlet.jsp.jstl.api.version>3.0.2</jakarta.servlet.jsp.jstl.api.version>
         <jakarta.servlet.jsp.jstl.impl.version>3.0.1</jakarta.servlet.jsp.jstl.impl.version>
-        <jakarta.websocket.api.version>2.1.1</jakarta.websocket.api.version>
-        <jasper.version>10.1.62</jasper.version>
+        <jakarta.websocket.api.version>2.2.0</jakarta.websocket.api.version>
+        <jasper.version>11.0.29</jasper.version>
 
         <ognl.version>3.4.18</ognl.version>
         <httpclient5.version>5.6.5</httpclient5.version>

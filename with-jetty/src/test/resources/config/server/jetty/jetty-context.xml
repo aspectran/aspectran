@@ -18,7 +18,7 @@
         <property name="war">/webroot</property>
         <property name="tempDirectory">/work/_webroot</property>
         <property name="tempDirectoryPersistent" valueType="boolean">true</property>
-        <property name="defaultsDescriptor">classpath:config/server/jetty/webdefault-ee10.xml</property>
+        <property name="defaultsDescriptor">classpath:config/server/jetty/webdefault-ee11.xml</property>
         <property name="sessionHandler">#{jetty.context.root.sessionHandler}</property>
         <property name="listeners" type="array">
             <bean class="com.aspectran.jetty.server.servlet.JettyListener">

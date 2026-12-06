@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * Provides information about the Aspectran framework build.
  * <p>This class retrieves the version of Aspectran from the manifest file
- * of the JAR in which it is packaged.</p>
+ * of the JAR in which it is packaged.
  */
 public class AboutMe {
 
@@ -46,7 +46,7 @@ public class AboutMe {
                 pkg.getImplementationVersion() != null) {
             VERSION = pkg.getImplementationVersion();
         } else {
-            VERSION = System.getProperty("aspectran.version", "9.8.x");
+            VERSION = System.getProperty("aspectran.version", "9.9.x");
         }
 
         POWERED_BY = "Powered by Aspectran " + VERSION;

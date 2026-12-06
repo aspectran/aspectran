@@ -25,11 +25,11 @@ import com.aspectran.web.servlet.service.DefaultServletWebServiceBuilder;
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletContainerInitializer;
 import org.eclipse.jetty.ee.webapp.WebAppClassLoader;
-import org.eclipse.jetty.ee10.servlet.ErrorPageErrorHandler;
-import org.eclipse.jetty.ee10.servlet.ServletMapping;
-import org.eclipse.jetty.ee10.webapp.WebAppContext;
-import org.eclipse.jetty.ee10.webapp.WebXmlConfiguration;
-import org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer;
+import org.eclipse.jetty.ee11.servlet.ErrorPageErrorHandler;
+import org.eclipse.jetty.ee11.servlet.ServletMapping;
+import org.eclipse.jetty.ee11.webapp.WebAppContext;
+import org.eclipse.jetty.ee11.webapp.WebXmlConfiguration;
+import org.eclipse.jetty.ee11.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.util.component.LifeCycle;
 import org.eclipse.jetty.util.resource.Resource;
@@ -56,7 +56,7 @@ import static com.aspectran.utils.ResourceUtils.CLASSPATH_URL_PREFIX;
  * lifecycle with the Jetty server's startup and shutdown process.
  * <p>This class supports "deferred initialization", meaning that the Aspectran {@code WebService}
  * is initialized only after the Jetty server has fully started. This ensures that all server
- * resources are available when the Aspectran application context is being built.</p>
+ * resources are available when the Aspectran application context is being built.
  *
  * <p>Created: 2017. 1. 27.</p>
  */

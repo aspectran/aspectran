@@ -16,7 +16,7 @@
 package com.aspectran.jetty.server.servlet;
 
 import jakarta.servlet.DispatcherType;
-import org.eclipse.jetty.ee10.servlet.FilterMapping;
+import org.eclipse.jetty.ee11.servlet.FilterMapping;
 import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;

@@ -29,7 +29,7 @@ import java.io.UnsupportedEncodingException;
 
 /**
  * A response that includes no body, for use in "HEAD" support.
- * This class just swallows the body, counting the bytes in order to set
+ * <p>This class just swallows the body, counting the bytes in order to set
  * the content length appropriately. All other methods delegate directly
  * to the wrapped {@link HttpServletResponse} object.
  */
@@ -63,6 +63,12 @@ class NoBodyResponse extends HttpServletResponseWrapper {
     @Override
     public void sendRedirect(String location) throws IOException {
         super.sendRedirect(location);
+        didSetContentLength = true;
+    }
+
+    @Override
+    public void sendRedirect(String location, int sc, boolean clearBuffer) throws IOException {
+        super.sendRedirect(location, sc, clearBuffer);
         didSetContentLength = true;
     }
 

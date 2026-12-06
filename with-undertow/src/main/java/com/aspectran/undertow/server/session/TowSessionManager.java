@@ -30,6 +30,7 @@ import io.undertow.server.session.SessionListener;
 import io.undertow.server.session.SessionManagerStatistics;
 import io.undertow.util.AttachmentKey;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,9 +49,7 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
 
     private static final Logger logger = LoggerFactory.getLogger(TowSessionManager.class);
 
-    private final AttachmentKey<TowSession> NEW_SESSION = AttachmentKey.create(TowSession.class);
-
-    private final AttachmentKey<Boolean> FIRST_ACCESS = AttachmentKey.create(Boolean.class);
+    private final AttachmentKey<TowSession> ACTIVE_SESSION = AttachmentKey.create(TowSession.class);
 
     private final DefaultSessionManager sessionManager = new DefaultSessionManager();
 
@@ -193,15 +192,17 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
 
         ManagedSession session = sessionManager.createSession(sessionId);
         TowSession towSession = wrapSession(session);
-        exchange.putAttachment(NEW_SESSION, towSession);
+        exchange.putAttachment(ACTIVE_SESSION, towSession);
         return towSession;
     }
 
     @Override
-    public TowSession getSession(@NonNull HttpServerExchange exchange, SessionConfig sessionConfig) {
-        TowSession newSession = exchange.getAttachment(NEW_SESSION);
-        if (newSession != null) {
-            return newSession;
+    public TowSession getSession(@Nullable HttpServerExchange exchange, SessionConfig sessionConfig) {
+        if (exchange != null) {
+            TowSession activeSession = exchange.getAttachment(ACTIVE_SESSION);
+            if (activeSession != null) {
+                return (!activeSession.isInvalid() ? activeSession : null);
+            }
         }
 
         if (sessionConfig == null) {
@@ -218,7 +219,12 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
 
         TowSession towSession = getSession(sessionId);
         if (towSession != null) {
-            towSession.requestStarted(exchange);
+            if (!towSession.requestStarted()) {
+                return null;
+            }
+            if (exchange != null) {
+                exchange.putAttachment(ACTIVE_SESSION, towSession);
+            }
         }
         return towSession;
     }
@@ -368,31 +374,23 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
             if (sessionConfig != null) {
                 sessionConfig.clearSession(exchange, sessionId);
             }
-            exchange.removeAttachment(NEW_SESSION);
+            exchange.removeAttachment(ACTIVE_SESSION);
         }
     }
 
     /**
-     * Checks if this is the first access for the current request.
+     * Consumes the active session attached to the current exchange if it matches
+     * the given {@link TowSession}, ensuring {@code complete()} is called at most once.
      * @param exchange the HTTP server exchange
-     * @return true if it is the first access, false otherwise
+     * @param towSession the session being completed
+     * @return true if the given session was the active session for this exchange, false otherwise
      */
-    boolean checkFirstAccess(@NonNull HttpServerExchange exchange) {
-        if (exchange.getAttachment(FIRST_ACCESS) == null) {
-            exchange.putAttachment(FIRST_ACCESS, true);
+    boolean consumeActiveSession(@NonNull HttpServerExchange exchange, @NonNull TowSession towSession) {
+        if (exchange.getAttachment(ACTIVE_SESSION) == towSession) {
+            exchange.removeAttachment(ACTIVE_SESSION);
             return true;
-        } else {
-            return false;
         }
-    }
-
-    /**
-     * Checks if the session has been accessed during the current request.
-     * @param exchange the HTTP server exchange
-     * @return true if the session has been accessed, false otherwise
-     */
-    boolean hasBeenAccessed(@NonNull HttpServerExchange exchange) {
-        return (exchange.getAttachment(FIRST_ACCESS) != null || exchange.getAttachment(NEW_SESSION) != null);
+        return false;
     }
 
 }

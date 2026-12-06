@@ -31,7 +31,7 @@ import org.jspecify.annotations.NonNull;
  * <p>This handler is responsible for dispatching requests from Undertow's I/O threads to worker
  * threads, setting up session management, and then passing the request to the main
  * {@link TowService} for processing by the Aspectran framework. If no translet is found
- * to handle the request, it returns a 404 Not Found response.</p>
+ * to handle the request, it returns a 404 Not Found response.
  *
  * <p>Created: 2019-07-31</p>
  */
@@ -73,10 +73,11 @@ public class LightRequestHandler implements HttpHandler {
         this.sessionManager = sessionManager;
         if (sessionManager != null) {
             this.sessionConfig = (sessionConfig != null ? sessionConfig : new SessionCookieConfig());
+            this.exchangeCompletionListener = new UpdateLastAccessTimeListener(sessionManager, this.sessionConfig);
         } else {
             this.sessionConfig = null;
+            this.exchangeCompletionListener = null;
         }
-        this.exchangeCompletionListener = new UpdateLastAccessTimeListener(sessionManager, sessionConfig);
     }
 
     /**

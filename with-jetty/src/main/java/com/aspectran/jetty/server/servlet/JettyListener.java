@@ -16,7 +16,7 @@
 package com.aspectran.jetty.server.servlet;
 
 import com.aspectran.utils.ClassUtils;
-import org.eclipse.jetty.ee10.servlet.ListenerHolder;
+import org.eclipse.jetty.ee11.servlet.ListenerHolder;
 
 import java.util.EventListener;
 

@@ -21,6 +21,7 @@ import com.aspectran.utils.Assert;
 import io.undertow.server.HttpServerExchange;
 import io.undertow.server.session.SessionConfig;
 import io.undertow.server.session.SessionManager;
+import io.undertow.server.session.SessionReference;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -54,18 +55,16 @@ public final class TowSession implements io.undertow.server.session.Session {
     }
 
     /**
-     * This method is called when a request is started.
-     * @param exchange the HTTP server exchange
+     * This method is called when a request or out-of-band access is started.
+     * @return {@code true} if the session is valid and accessible, {@code false} otherwise
      */
-    void requestStarted(@NonNull HttpServerExchange exchange) {
-        if (sessionManager.checkFirstAccess(exchange)) {
-            session.access();
-        }
+    boolean requestStarted() {
+        return session.access();
     }
 
     @Override
-    public void requestDone(@NonNull HttpServerExchange exchange) {
-        if (sessionManager.hasBeenAccessed(exchange)) {
+    public void requestDone(@Nullable HttpServerExchange exchange) {
+        if (exchange == null || sessionManager.consumeActiveSession(exchange, this)) {
             session.complete();
         }
     }
@@ -124,13 +123,18 @@ public final class TowSession implements io.undertow.server.session.Session {
     }
 
     @Override
+    public boolean isInvalid() {
+        return !session.isValid();
+    }
+
+    @Override
     public SessionManager getSessionManager() {
         return sessionManager;
     }
 
     @Override
     @Nullable
-    public String changeSessionId(HttpServerExchange exchange, SessionConfig config) {
+    public String changeSessionId(@Nullable HttpServerExchange exchange, @Nullable SessionConfig config) {
         synchronized (session) {
             if (!session.isValid()) {
                 return null;
@@ -138,11 +142,17 @@ public final class TowSession implements io.undertow.server.session.Session {
             String oldId = session.getId();
             String newId = sessionManager.createSessionId();
             String newIdToUse = sessionManager.renewSessionId(oldId, newId);
-            if (newIdToUse != null) {
+            if (newIdToUse != null && exchange != null && config != null) {
                 config.setSessionId(exchange, newIdToUse);
             }
             return newIdToUse;
         }
+    }
+
+    @Override
+    @NonNull
+    public SessionReference getReference() {
+        return new TowSessionReference(sessionManager, session.getId());
     }
 
     /**
@@ -162,6 +172,25 @@ public final class TowSession implements io.undertow.server.session.Session {
      */
     private boolean isNonPersistent(@NonNull String name) {
         return name.startsWith("io.undertow.");
+    }
+
+    /**
+     * A lightweight {@link SessionReference} that holds only the session manager
+     * and session ID so that out-of-band access via {@code HttpSession.Accessor}
+     * goes through {@link TowSessionManager#getSession} and {@link TowSession#requestDone}.
+     */
+    private record TowSessionReference(TowSessionManager sessionManager, String id) implements SessionReference {
+
+        @Override
+        public String getId() {
+            return id;
+        }
+
+        @Override
+        public SessionManager getSessionManager() {
+            return sessionManager;
+        }
+
     }
 
 }

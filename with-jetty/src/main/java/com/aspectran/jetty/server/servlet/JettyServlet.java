@@ -19,7 +19,7 @@ import com.aspectran.utils.ClassUtils;
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.Servlet;
 import jakarta.servlet.annotation.MultipartConfig;
-import org.eclipse.jetty.ee10.servlet.ServletHolder;
+import org.eclipse.jetty.ee11.servlet.ServletHolder;
 
 import java.util.Map;
 

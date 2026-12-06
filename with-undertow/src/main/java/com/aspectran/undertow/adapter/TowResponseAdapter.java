@@ -25,7 +25,6 @@ import com.aspectran.web.support.http.MediaType;
 import com.aspectran.web.support.util.UriUtils;
 import com.aspectran.web.support.util.WebUtils;
 import io.undertow.server.HttpServerExchange;
-import io.undertow.util.HeaderMap;
 import io.undertow.util.Headers;
 import io.undertow.util.HttpString;
 import io.undertow.util.Methods;

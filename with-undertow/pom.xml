@@ -20,7 +20,7 @@
     <parent>
         <groupId>com.aspectran</groupId>
         <artifactId>aspectran-project</artifactId>
-        <version>9.8.5-SNAPSHOT</version>
+        <version>9.9.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>aspectran-with-undertow</artifactId>
@@ -32,7 +32,8 @@
     <properties>
         <main.basedir>${project.parent.basedir}</main.basedir>
         <automatic.module.name>com.aspectran.undertow</automatic.module.name>
-        <undertow.version>2.3.27.Final</undertow.version>
+        <undertow.version>2.4.4.Final</undertow.version>
+        <undertow-ee.version>2.0.3.Final</undertow-ee.version>
         <!-- Override the older JBoss Threads version transitively imported by Undertow and XNIO.
              Ensures optimal thread pool stability and modern JDK compatibility.
              Remove once Undertow aligns with newer versions. -->
@@ -81,14 +82,14 @@
             <version>${undertow.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.undertow</groupId>
+            <groupId>io.undertow.ee</groupId>
             <artifactId>undertow-servlet</artifactId>
-            <version>${undertow.version}</version>
+            <version>${undertow-ee.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.undertow</groupId>
-            <artifactId>undertow-websockets-jsr</artifactId>
-            <version>${undertow.version}</version>
+            <groupId>io.undertow.ee</groupId>
+            <artifactId>undertow-websockets</artifactId>
+            <version>${undertow-ee.version}</version>
         </dependency>
         <dependency>
             <groupId>org.jboss.threads</groupId>

@@ -17,7 +17,7 @@ package com.aspectran.jetty.server.servlet;
 
 import com.aspectran.utils.ClassUtils;
 import jakarta.servlet.Filter;
-import org.eclipse.jetty.ee10.servlet.FilterHolder;
+import org.eclipse.jetty.ee11.servlet.FilterHolder;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,8 +26,7 @@ import java.util.Map;
 
 /**
  * A {@link FilterHolder} that holds a {@link Filter} and its mappings.
- *
- * ex)
+ * <p>ex)
  * <pre>{@code
  *   <bean class="com.aspectran.jetty.server.servlet.TowFilter">
  *     <arguments>
