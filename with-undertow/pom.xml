@@ -37,7 +37,7 @@
         <!-- Override the older JBoss Threads version transitively imported by Undertow and XNIO.
              Ensures optimal thread pool stability and modern JDK compatibility.
              Remove once Undertow aligns with newer versions. -->
-        <jboss-threads.version>3.11.1</jboss-threads.version>
+        <jboss-threads.version>3.12.0</jboss-threads.version>
     </properties>
 
     <dependencies>
