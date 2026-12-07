@@ -25,7 +25,7 @@ import org.xnio.Options;
  * <p>This class provides convenient setter methods for common Undertow and XNIO options.
  * Internally, it builds an {@link OptionMap} which can then be applied to the server,
  * socket, or worker configurations. This allows for easy, declarative configuration
- * in Aspectran's bean definition files.</p>
+ * in Aspectran's bean definition files.
  *
  * <p>Created: 2019-08-18</p>
  */
@@ -351,6 +351,27 @@ public class TowOptions {
      */
     public void setMaxRstFramesPerWindow(int maxRstFramesPerWindow) {
         options.set(UndertowOptions.MAX_RST_FRAMES_PER_WINDOW, maxRstFramesPerWindow);
+    }
+
+    /**
+     * @see UndertowOptions#MEMORY_STORAGE_THRESHOLD
+     */
+    public void setMemoryStorageThreshold(long memoryStorageThreshold) {
+        options.set(UndertowOptions.MEMORY_STORAGE_THRESHOLD, memoryStorageThreshold);
+    }
+
+    /**
+     * @see UndertowOptions#WEB_SOCKETS_READ_TIMEOUT
+     */
+    public void setWebSocketsReadTimeout(int webSocketsReadTimeout) {
+        options.set(UndertowOptions.WEB_SOCKETS_READ_TIMEOUT, webSocketsReadTimeout);
+    }
+
+    /**
+     * @see UndertowOptions#WEB_SOCKETS_WRITE_TIMEOUT
+     */
+    public void setWebSocketsWriteTimeout(int webSocketsWriteTimeout) {
+        options.set(UndertowOptions.WEB_SOCKETS_WRITE_TIMEOUT, webSocketsWriteTimeout);
     }
 
     //---------------------------------------------------------//
