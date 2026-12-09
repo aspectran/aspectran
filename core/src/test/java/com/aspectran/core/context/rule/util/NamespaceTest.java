@@ -19,7 +19,10 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * <p>Created: 2023/06/18</p>
@@ -27,58 +30,72 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class NamespaceTest {
 
     @Test
-    void splitNamespace() {
-        String namespace = ".abc.def.ghi.";
-        String[] nameArray = Namespace.splitNamespace(namespace);
-        assertArrayEquals(new String[] {"abc", "def", "ghi"}, nameArray);
+    void parseNamespace() {
+        Namespace ns = Namespace.of(".abc.def.ghi.");
+        assertNotNull(ns);
+        assertArrayEquals(new String[] {"abc", "def", "ghi"}, ns.getNames());
+        assertFalse(ns.isLeadingSlash());
+        assertFalse(ns.isTrailingSlash());
 
-        assertNull(Namespace.splitNamespace(null));
-        assertNull(Namespace.splitNamespace("   "));
+        Namespace root = Namespace.of("/");
+        assertNotNull(root);
+        assertArrayEquals(new String[0], root.getNames());
+        assertTrue(root.isLeadingSlash());
+        assertTrue(root.isTrailingSlash());
+
+        assertNull(Namespace.of(null));
+        assertNull(Namespace.of("   "));
     }
 
     @Test
     void applyNamespace() {
-        String namespace = "abc.def.ghi";
-        String[] nameArray = Namespace.splitNamespace(namespace);
-        String result = Namespace.applyNamespace(nameArray, "jkl.mno");
-        assertEquals("abc.def.ghi.jkl.mno", result);
+        Namespace ns = Namespace.of("abc.def.ghi");
+        assertNotNull(ns);
+        assertEquals("abc.def.ghi.jkl.mno", ns.apply("jkl.mno"));
 
-        assertNull(Namespace.applyNamespace(null, null));
-        assertEquals("lastName", Namespace.applyNamespace(null, "lastName"));
-        assertEquals("lastName", Namespace.applyNamespace(new String[0], "lastName"));
-        assertNull(Namespace.applyNamespace(new String[] {null, ""}, null));
+        Namespace root = Namespace.of("/");
+        assertNotNull(root);
+        assertNull(root.apply(null));
+        assertEquals("lastName", root.apply("lastName"));
     }
 
     @Test
     void applyNamespaceForTranslet() {
-        String namespace = "abc.def.ghi";
-        String[] nameArray = Namespace.splitNamespace(namespace);
-        String result = Namespace.applyNamespaceForTranslet(nameArray, "/jkl/mno");
-        assertEquals("abc/def/ghi/jkl/mno", result);
+        Namespace ns = Namespace.of("abc.def.ghi");
+        assertNotNull(ns);
+        assertEquals("abc/def/ghi/jkl/mno", ns.applyForTranslet("/jkl/mno"));
     }
 
     @Test
     void applyNamespaceForTranslet2() {
-        String namespace = "/abc/def.ghi";
-        String[] nameArray = Namespace.splitNamespace(namespace);
-        String result = Namespace.applyNamespaceForTranslet(nameArray, "/jkl/mno/");
-        assertEquals("/abc/def/ghi/jkl/mno/", result);
+        Namespace ns = Namespace.of("/abc/def.ghi");
+        assertNotNull(ns);
+        assertEquals("/abc/def/ghi/jkl/mno/", ns.applyForTranslet("/jkl/mno/"));
     }
 
     @Test
     void applyNamespaceForTranslet3() {
-        String namespace = "/abc/def.ghi/";
-        String[] nameArray = Namespace.splitNamespace(namespace);
-        String result = Namespace.applyNamespaceForTranslet(nameArray, "");
-        assertEquals("/abc/def/ghi/", result);
+        Namespace ns = Namespace.of("/abc/def.ghi/");
+        assertNotNull(ns);
+        assertEquals("/abc/def/ghi/", ns.applyForTranslet(""));
+        assertEquals("/abc/def/ghi/", ns.applyForTranslet(null));
     }
 
     @Test
-    void applyNamespaceForTransletEmptyAndNull() {
-        assertNull(Namespace.applyNamespaceForTranslet(null, null));
-        assertEquals("/translet", Namespace.applyNamespaceForTranslet(null, "/translet"));
-        assertEquals("/", Namespace.applyNamespaceForTranslet(new String[] {null}, null));
-        assertEquals("/", Namespace.applyNamespaceForTranslet(new String[] {null, null}, null));
+    void applyNamespaceForTransletRootAndTrailingSlash() {
+        Namespace root = Namespace.of("/");
+        assertNotNull(root);
+        assertEquals("/", root.applyForTranslet(null));
+        assertEquals("/", root.applyForTranslet(""));
+        assertEquals("/", root.applyForTranslet("/"));
+        assertEquals("/home/init", root.applyForTranslet("/home/init"));
+        assertEquals("/home/init", root.applyForTranslet("home/init"));
+
+        Namespace prefix = Namespace.of("/abc/def/");
+        assertNotNull(prefix);
+        assertEquals("/abc/def/home/init", prefix.applyForTranslet("/home/init"));
+        assertEquals("/abc/def/home/init", prefix.applyForTranslet("home/init"));
+        assertEquals("/abc/def/home/init/", prefix.applyForTranslet("/home/init/"));
     }
 
     @Test

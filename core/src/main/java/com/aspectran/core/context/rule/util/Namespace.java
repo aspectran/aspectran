@@ -17,6 +17,7 @@ package com.aspectran.core.context.rule.util;
 
 import com.aspectran.core.context.rule.parsing.DefaultSettings;
 import com.aspectran.utils.StringUtils;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -28,60 +29,55 @@ import static com.aspectran.core.context.ActivityContext.NAME_SEPARATOR;
 import static com.aspectran.core.context.ActivityContext.NAME_SEPARATOR_CHAR;
 
 /**
- * A utility class for handling namespaces.
+ * Represents a parsed namespace for components, beans, aspects, schedules, and translets.
  *
  * <p>Created: 2023/06/18</p>
  */
-public class Namespace {
+public final class Namespace {
 
-    private Namespace() {
+    private final String[] names;
+
+    private final boolean leadingSlash;
+
+    private final boolean trailingSlash;
+
+    private Namespace(String[] names, boolean leadingSlash, boolean trailingSlash) {
+        this.names = names;
+        this.leadingSlash = leadingSlash;
+        this.trailingSlash = trailingSlash;
     }
 
     /**
-     * Splits a namespace string into an array of its components.
-     * @param namespace the namespace string
-     * @return an array of namespace components, or {@code null} if the input is empty
+     * Returns the parsed namespace segments.
+     * @return the array of namespace segments
      */
-    public static String @Nullable [] splitNamespace(@Nullable String namespace) {
-        if (!StringUtils.hasText(namespace)) {
-            return null;
-        }
-        namespace = namespace.trim();
-        boolean absolutelyStart = namespace.startsWith(NAME_SEPARATOR);
-        boolean absolutelyEnd = namespace.endsWith(NAME_SEPARATOR);
-        List<String> list = new ArrayList<>();
-        if (absolutelyStart) {
-            list.add(null);
-        }
-        StringTokenizer st = new StringTokenizer(namespace, ID_SEPARATOR + NAME_SEPARATOR);
-        while (st.hasMoreTokens()) {
-            list.add(st.nextToken());
-        }
-        if (absolutelyEnd) {
-            list.add(null);
-        }
-        return list.toArray(new String[0]);
+    public String[] getNames() {
+        return names;
     }
 
     /**
-     * Applies a namespace to a given last name, combining them with the ID separator.
-     * @param nameArray an array of namespace components
+     * Returns whether the original namespace started with a forward slash ({@code '/'}).
+     * @return {@code true} if the namespace had a leading slash
+     */
+    public boolean isLeadingSlash() {
+        return leadingSlash;
+    }
+
+    /**
+     * Returns whether the original namespace ended with a forward slash ({@code '/'}).
+     * @return {@code true} if the namespace had a trailing slash
+     */
+    public boolean isTrailingSlash() {
+        return trailingSlash;
+    }
+
+    /**
+     * Applies this namespace to a given last name, combining them with the ID separator ({@code '.'}).
      * @param lastName the last name to append
      * @return the combined namespace string
      */
-    public static String applyNamespace(String @Nullable [] nameArray, @Nullable String lastName) {
-        if (nameArray == null || nameArray.length == 0) {
-            return lastName;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String name : nameArray) {
-            if (name != null && !name.isEmpty()) {
-                if (!sb.isEmpty()) {
-                    sb.append(ID_SEPARATOR);
-                }
-                sb.append(name);
-            }
-        }
+    public String apply(@Nullable String lastName) {
+        StringBuilder sb = joinNames(ID_SEPARATOR);
         if (lastName != null && !lastName.isEmpty()) {
             if (!sb.isEmpty()) {
                 sb.append(ID_SEPARATOR);
@@ -92,38 +88,60 @@ public class Namespace {
     }
 
     /**
-     * Applies a namespace for a translet, combining components with the name separator.
-     * @param nameArray an array of namespace components
+     * Applies this namespace for a translet, combining segments with the name separator ({@code '/'}).
      * @param lastName the last name to append
      * @return the combined translet name string
      */
-    public static String applyNamespaceForTranslet(String @Nullable [] nameArray, @Nullable String lastName) {
-        if (nameArray == null || nameArray.length == 0) {
-            return lastName;
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String name : nameArray) {
-            if (name != null && !name.isEmpty()) {
-                if (!sb.isEmpty()) {
-                    sb.append(NAME_SEPARATOR);
-                }
-                sb.append(name);
-            }
-        }
-        if (lastName != null && !lastName.isEmpty()) {
+    @NonNull
+    public String applyForTranslet(@Nullable String lastName) {
+        StringBuilder sb = joinNames(NAME_SEPARATOR);
+        boolean hasLastName = (lastName != null && !lastName.isEmpty());
+        if (hasLastName) {
             if (!sb.isEmpty() && !lastName.startsWith(NAME_SEPARATOR)) {
                 sb.append(NAME_SEPARATOR);
             }
             sb.append(lastName);
         }
-        if (nameArray[0] == null && (sb.isEmpty() || sb.charAt(0) != NAME_SEPARATOR_CHAR)) {
+        if (leadingSlash && (sb.isEmpty() || sb.charAt(0) != NAME_SEPARATOR_CHAR)) {
             sb.insert(0, NAME_SEPARATOR);
         }
-        if (nameArray.length > 1 && nameArray[nameArray.length - 1] == null &&
-            (sb.isEmpty() || sb.charAt(sb.length() - 1) != NAME_SEPARATOR_CHAR)) {
+        if (trailingSlash && !hasLastName && (sb.isEmpty() || sb.charAt(sb.length() - 1) != NAME_SEPARATOR_CHAR)) {
             sb.append(NAME_SEPARATOR);
         }
         return sb.toString();
+    }
+
+    @NonNull
+    private StringBuilder joinNames(String separator) {
+        StringBuilder sb = new StringBuilder();
+        for (String name : names) {
+            if (!sb.isEmpty()) {
+                sb.append(separator);
+            }
+            sb.append(name);
+        }
+        return sb;
+    }
+
+    /**
+     * Parses a namespace string into a {@code Namespace} instance.
+     * @param namespace the namespace string
+     * @return a {@code Namespace} instance, or {@code null} if the input is null or blank
+     */
+    @Nullable
+    public static Namespace of(@Nullable String namespace) {
+        if (!StringUtils.hasText(namespace)) {
+            return null;
+        }
+        namespace = namespace.trim();
+        boolean leadingSlash = namespace.startsWith(NAME_SEPARATOR);
+        boolean trailingSlash = namespace.endsWith(NAME_SEPARATOR);
+        List<String> list = new ArrayList<>();
+        StringTokenizer st = new StringTokenizer(namespace, ID_SEPARATOR + NAME_SEPARATOR);
+        while (st.hasMoreTokens()) {
+            list.add(st.nextToken());
+        }
+        return new Namespace(list.toArray(new String[0]), leadingSlash, trailingSlash);
     }
 
     /**

@@ -220,15 +220,15 @@ public class AnnotatedConfigParser {
                     return false;
                 }
             }
-            String[] nameArray = Namespace.splitNamespace(componentAnno.value());
+            Namespace namespace = Namespace.of(componentAnno.value());
             if (beanClass.isAnnotationPresent(Aspect.class)) {
-                parseAspectRule(beanClass, nameArray);
+                parseAspectRule(beanClass, namespace);
             }
             if (beanClass.isAnnotationPresent(Bean.class)) {
-                parseBeanRule(beanRule, nameArray);
+                parseBeanRule(beanRule, namespace);
             }
             if (beanClass.isAnnotationPresent(Schedule.class)) {
-                parseScheduleRule(beanRule, nameArray);
+                parseScheduleRule(beanRule, namespace);
             }
             for (Method method : beanClass.getMethods()) {
                 Profile methodProfileAnno = method.getAnnotation(Profile.class);
@@ -239,14 +239,14 @@ public class AnnotatedConfigParser {
                     }
                 }
                 if (method.isAnnotationPresent(Bean.class)) {
-                    parseFactoryBeanRule(beanRule.getId(), beanClass, method, nameArray);
+                    parseFactoryBeanRule(beanRule.getId(), beanClass, method, namespace);
                 } else if (method.isAnnotationPresent(Request.class) ||
                         method.isAnnotationPresent(RequestToGet.class) ||
                         method.isAnnotationPresent(RequestToPost.class) ||
                         method.isAnnotationPresent(RequestToPut.class) ||
                         method.isAnnotationPresent(RequestToPatch.class) ||
                         method.isAnnotationPresent(RequestToDelete.class)) {
-                    parseTransletRule(beanClass, method, nameArray);
+                    parseTransletRule(beanClass, method, namespace);
                 }
             }
             return true;
@@ -364,7 +364,7 @@ public class AnnotatedConfigParser {
         }
     }
 
-    private void parseAspectRule(@NonNull Class<?> beanClass, String[] nameArray) throws IllegalRuleException {
+    private void parseAspectRule(@NonNull Class<?> beanClass, @Nullable Namespace namespace) throws IllegalRuleException {
         Aspect aspectAnno = beanClass.getAnnotation(Aspect.class);
         String aspectId = StringUtils.emptyToNull(aspectAnno.value());
         if (aspectId == null) {
@@ -373,8 +373,8 @@ public class AnnotatedConfigParser {
         if (aspectId == null) {
             aspectId = beanClass.getName();
         }
-        if (nameArray != null) {
-            aspectId = Namespace.applyNamespace(nameArray, aspectId);
+        if (namespace != null) {
+            aspectId = namespace.apply(aspectId);
         }
         int order = aspectAnno.order();
         Boolean isolated = (aspectAnno.isolated() ? Boolean.TRUE : null);
@@ -468,15 +468,15 @@ public class AnnotatedConfigParser {
         relater.relate(aspectRule);
     }
 
-    private void parseBeanRule(@NonNull BeanRule beanRule, String[] nameArray) throws IllegalRuleException {
+    private void parseBeanRule(@NonNull BeanRule beanRule, @Nullable Namespace namespace) throws IllegalRuleException {
         Class<?> beanClass = beanRule.getBeanClass();
         Bean beanAnno = beanClass.getAnnotation(Bean.class);
         String beanId = StringUtils.emptyToNull(beanAnno.value());
         if (beanId == null) {
             beanId = StringUtils.emptyToNull(beanAnno.id());
         }
-        if (beanId != null && nameArray != null) {
-            beanId = Namespace.applyNamespace(nameArray, beanId);
+        if (beanId != null && namespace != null) {
+            beanId = namespace.apply(beanId);
         }
         String initMethodName = StringUtils.emptyToNull(beanAnno.initMethod());
         String destroyMethodName = StringUtils.emptyToNull(beanAnno.destroyMethod());
@@ -515,7 +515,7 @@ public class AnnotatedConfigParser {
 
     private void parseFactoryBeanRule(
             @Nullable String factoryBeanId, @NonNull Class<?> factoryBeanClass,
-            @NonNull Method method, String[] nameArray) throws IllegalRuleException {
+            @NonNull Method method, @Nullable Namespace namespace) throws IllegalRuleException {
         Bean beanAnno = method.getAnnotation(Bean.class);
         String beanId = StringUtils.emptyToNull(beanAnno.value());
         if (beanId == null) {
@@ -524,8 +524,8 @@ public class AnnotatedConfigParser {
         if (beanId == null) {
             beanId = method.getName();
         }
-        if (nameArray != null) {
-            beanId = Namespace.applyNamespace(nameArray, beanId);
+        if (namespace != null) {
+            beanId = namespace.apply(beanId);
         }
         String initMethodName = StringUtils.emptyToNull(beanAnno.initMethod());
         String destroyMethodName = StringUtils.emptyToNull(beanAnno.destroyMethod());
@@ -569,12 +569,12 @@ public class AnnotatedConfigParser {
         relater.relate(targetBeanClass, beanRule);
     }
 
-    private void parseScheduleRule(@NonNull BeanRule beanRule, String[] nameArray) throws IllegalRuleException {
+    private void parseScheduleRule(@NonNull BeanRule beanRule, @Nullable Namespace namespace) throws IllegalRuleException {
         Class<?> beanClass = beanRule.getBeanClass();
         Schedule scheduleAnno = beanClass.getAnnotation(Schedule.class);
         String scheduleId = StringUtils.emptyToNull(scheduleAnno.id());
-        if (scheduleId != null && nameArray != null) {
-            scheduleId = Namespace.applyNamespace(nameArray, scheduleId);
+        if (scheduleId != null && namespace != null) {
+            scheduleId = namespace.apply(scheduleId);
         }
 
         ScheduleRule scheduleRule = ScheduleRule.newInstance(scheduleId,
@@ -621,7 +621,7 @@ public class AnnotatedConfigParser {
         relater.relate(scheduleRule);
     }
 
-    private void parseTransletRule(@NonNull Class<?> beanClass, @NonNull Method method, String[] nameArray)
+    private void parseTransletRule(@NonNull Class<?> beanClass, @NonNull Method method, @Nullable Namespace namespace)
             throws IllegalRuleException {
         Request requestAnno = method.getAnnotation(Request.class);
         RequestToGet requestToGetAnno = method.getAnnotation(RequestToGet.class);
@@ -710,8 +710,8 @@ public class AnnotatedConfigParser {
         if (transletName != null) {
             transletName = transletName.trim();
         }
-        if (nameArray != null) {
-            transletName = Namespace.applyNamespaceForTranslet(nameArray, transletName);
+        if (namespace != null) {
+            transletName = namespace.applyForTranslet(transletName);
         }
 
         TransletRule transletRule = TransletRule.newInstance(transletName, allowedMethods, async, timeout);
