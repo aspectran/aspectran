@@ -131,7 +131,7 @@
         <jakarta.servlet.jsp.jstl.api.version>3.0.2</jakarta.servlet.jsp.jstl.api.version>
         <jakarta.servlet.jsp.jstl.impl.version>3.0.1</jakarta.servlet.jsp.jstl.impl.version>
         <jakarta.websocket.api.version>2.2.0</jakarta.websocket.api.version>
-        <jasper.version>11.0.29</jasper.version>
+        <jasper.version>11.0.30</jasper.version>
 
         <ognl.version>3.4.18</ognl.version>
         <httpclient5.version>5.6.6</httpclient5.version>
