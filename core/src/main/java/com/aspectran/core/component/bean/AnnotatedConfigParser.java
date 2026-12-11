@@ -21,6 +21,8 @@ import com.aspectran.core.activity.process.action.MethodAction;
 import com.aspectran.core.activity.process.action.MethodAdviceAction;
 import com.aspectran.core.activity.request.FileParameter;
 import com.aspectran.core.activity.request.FileParameterMap;
+import com.aspectran.core.activity.response.stream.StreamingResponder;
+import com.aspectran.core.activity.response.stream.StreamingResponse;
 import com.aspectran.core.activity.response.transform.CustomTransformResponse;
 import com.aspectran.core.activity.response.transform.CustomTransformer;
 import com.aspectran.core.component.bean.annotation.Action;
@@ -763,7 +765,9 @@ public class AnnotatedConfigParser {
         transletRule.putActionRule(methodAction);
 
         Class<?> returnType = method.getReturnType();
-        if (CustomTransformer.class.isAssignableFrom(returnType)) {
+        if (StreamingResponder.class.isAssignableFrom(returnType)) {
+            transletRule.setResponseRule(ResponseRule.newInstance(new StreamingResponse()));
+        } else if (CustomTransformer.class.isAssignableFrom(returnType)) {
             transletRule.setResponseRule(ResponseRule.newInstance(new CustomTransformResponse()));
         } else {
             Transform transformAnno = method.getAnnotation(Transform.class);

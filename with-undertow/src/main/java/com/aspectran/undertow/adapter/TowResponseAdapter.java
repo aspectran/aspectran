@@ -16,6 +16,7 @@
 package com.aspectran.undertow.adapter;
 
 import com.aspectran.core.activity.response.RedirectTarget;
+import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.adapter.AbstractResponseAdapter;
 import com.aspectran.core.context.rule.RedirectRule;
 import com.aspectran.undertow.activity.TowActivity;
@@ -25,10 +26,15 @@ import com.aspectran.web.support.http.MediaType;
 import com.aspectran.web.support.util.UriUtils;
 import com.aspectran.web.support.util.WebUtils;
 import io.undertow.server.HttpServerExchange;
+import io.undertow.server.handlers.encoding.AllowedContentEncodings;
 import io.undertow.util.Headers;
 import io.undertow.util.HttpString;
 import io.undertow.util.Methods;
+import io.undertow.util.SameThreadExecutor;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+import org.xnio.IoUtils;
+import org.xnio.XnioExecutor;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -36,6 +42,11 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -61,6 +72,8 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
     private ResponseState responseState = ResponseState.NONE;
 
     private String reservedRedirectLocation;
+
+    private TowResponseStream responseStream;
 
     /**
      * Creates a new {@code TowResponseAdapter}.
@@ -225,6 +238,9 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public void commit() throws IOException {
+        if (responseStream != null) {
+            return;
+        }
         if (reservedRedirectLocation != null) {
             getHttpServerExchange().getResponseHeaders().put(Headers.LOCATION, reservedRedirectLocation);
             reservedRedirectLocation = null;
@@ -253,6 +269,7 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public void reset() {
+        Assert.state(responseStream == null, "Cannot reset response; streaming already started");
         if (responseState == ResponseState.WRITER) {
             writer = null;
         }
@@ -312,6 +329,58 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
         return path;
     }
 
+    @Override
+    public boolean isStreamingSupported() {
+        return true;
+    }
+
+    @Override
+    public boolean isStreaming() {
+        return (responseStream != null);
+    }
+
+    @Override
+    @Nullable
+    public ResponseStream getResponseStream() {
+        return responseStream;
+    }
+
+    @Override
+    public ResponseStream openStream(@Nullable Long timeout) throws IOException {
+        Assert.state(responseStream == null, "Streaming response already opened");
+        Assert.state(responseState == ResponseState.NONE,
+                "Cannot open stream after getOutputStream() or getWriter() has been called");
+
+        HttpServerExchange exchange = getHttpServerExchange();
+        responseState = ResponseState.STREAM;
+
+        if (exchange.getAttachment(AllowedContentEncodings.ATTACHMENT_KEY) != null &&
+                !exchange.getResponseHeaders().contains(Headers.CONTENT_ENCODING)) {
+            exchange.getResponseHeaders().put(Headers.CONTENT_ENCODING, Headers.IDENTITY.toString());
+        }
+
+        ifStartBlocking();
+        OutputStream out = exchange.getOutputStream();
+        this.outputStream = out;
+
+        exchange.dispatch(SameThreadExecutor.INSTANCE, () -> {});
+        out.flush();
+
+        TowResponseStream stream = new TowResponseStream(exchange, out);
+        exchange.addExchangeCompleteListener((ex, next) -> {
+            try {
+                stream.handleClose();
+            } finally {
+                next.proceed();
+            }
+        });
+        if (timeout != null && timeout > 0L) {
+            stream.scheduleTimeout(timeout);
+        }
+        this.responseStream = stream;
+        return stream;
+    }
+
     private void ifStartBlocking() {
         if (!getHttpServerExchange().isBlocking()) {
             getHttpServerExchange().startBlocking();
@@ -358,6 +427,164 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
 
         public long getContentLength() {
             return contentLength;
+        }
+
+    }
+
+    private static final class TowResponseStream implements ResponseStream {
+
+        private final HttpServerExchange exchange;
+
+        private final OutputStream outputStream;
+
+        private final Object writeLock = new Object();
+
+        private final AtomicBoolean open = new AtomicBoolean(true);
+
+        private final AtomicBoolean closeNotified = new AtomicBoolean(false);
+
+        private final List<Runnable> closeCallbacks = new CopyOnWriteArrayList<>();
+
+        private final List<Runnable> timeoutCallbacks = new CopyOnWriteArrayList<>();
+
+        private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
+
+        private volatile XnioExecutor.Key timeoutKey;
+
+        private TowResponseStream(@NonNull HttpServerExchange exchange, @NonNull OutputStream outputStream) {
+            this.exchange = exchange;
+            this.outputStream = outputStream;
+        }
+
+        private void scheduleTimeout(long timeoutMillis) {
+            this.timeoutKey = exchange.getIoThread().executeAfter(
+                    () -> exchange.getConnection().getWorker().execute(this::handleTimeout),
+                    timeoutMillis,
+                    TimeUnit.MILLISECONDS);
+        }
+
+        private void cancelTimeout() {
+            XnioExecutor.Key key = this.timeoutKey;
+            if (key != null) {
+                key.remove();
+            }
+        }
+
+        @Override
+        public void write(byte[] data) throws IOException {
+            if (data == null || data.length == 0) {
+                return;
+            }
+            synchronized (writeLock) {
+                if (!open.get()) {
+                    throw new IOException("Response stream is closed");
+                }
+                outputStream.write(data);
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            synchronized (writeLock) {
+                if (!open.get()) {
+                    throw new IOException("Response stream is closed");
+                }
+                outputStream.flush();
+            }
+        }
+
+        @Override
+        public void complete() {
+            if (open.compareAndSet(true, false)) {
+                cancelTimeout();
+                finishExchange();
+                fireClose();
+            }
+        }
+
+        @Override
+        public void completeWithError(Throwable cause) {
+            if (open.compareAndSet(true, false)) {
+                cancelTimeout();
+                fireError(cause);
+                finishExchange();
+                fireClose();
+            }
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open.get();
+        }
+
+        @Override
+        public void onClose(Runnable callback) {
+            if (callback != null) {
+                closeCallbacks.add(callback);
+            }
+        }
+
+        @Override
+        public void onTimeout(Runnable callback) {
+            if (callback != null) {
+                timeoutCallbacks.add(callback);
+            }
+        }
+
+        @Override
+        public void onError(Consumer<Throwable> callback) {
+            if (callback != null) {
+                errorCallbacks.add(callback);
+            }
+        }
+
+        private void finishExchange() {
+            if (exchange.isInIoThread()) {
+                exchange.getConnection().getWorker().execute(this::endExchangeSafely);
+            } else {
+                endExchangeSafely();
+            }
+        }
+
+        private void endExchangeSafely() {
+            try {
+                synchronized (writeLock) {
+                    if (!exchange.isComplete()) {
+                        exchange.endExchange();
+                    }
+                }
+            } catch (Throwable ignored) {
+                IoUtils.safeClose(exchange.getConnection());
+            }
+        }
+
+        private void handleTimeout() {
+            for (Runnable callback : timeoutCallbacks) {
+                callback.run();
+            }
+            complete();
+        }
+
+        private void handleClose() {
+            open.set(false);
+            cancelTimeout();
+            fireClose();
+        }
+
+        private void fireError(Throwable cause) {
+            if (cause != null) {
+                for (Consumer<Throwable> callback : errorCallbacks) {
+                    callback.accept(cause);
+                }
+            }
+        }
+
+        private void fireClose() {
+            if (closeNotified.compareAndSet(false, true)) {
+                for (Runnable callback : closeCallbacks) {
+                    callback.run();
+                }
+            }
         }
 
     }

@@ -16,7 +16,9 @@
 package com.aspectran.core.adapter;
 
 import com.aspectran.core.activity.response.RedirectTarget;
+import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.context.rule.RedirectRule;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -176,5 +178,44 @@ public interface ResponseAdapter {
      * @return the transformed path
      */
     String transformPath(String path);
+
+    /**
+     * Returns whether this adapter supports long-lived streaming responses.
+     * @return {@code true} if streaming is supported; {@code false} otherwise
+     */
+    default boolean isStreamingSupported() {
+        return false;
+    }
+
+    /**
+     * Opens a streaming response channel, sending response headers immediately and
+     * switching this adapter into streaming mode.
+     * <p>After this call succeeds, {@link #commit()} must be a no-op and the
+     * returned stream remains open after the activity finishes.</p>
+     * @param timeout the stream timeout in milliseconds, or {@code null} for the server default
+     * @return the opened {@link ResponseStream}
+     * @throws IOException if an I/O error occurs while opening the stream
+     */
+    default ResponseStream openStream(@Nullable Long timeout) throws IOException {
+        throw new UnsupportedOperationException(
+                "Streaming responses are not supported by " + getClass().getName());
+    }
+
+    /**
+     * Returns whether this adapter is currently in streaming mode.
+     * @return {@code true} if streaming has started; {@code false} otherwise
+     */
+    default boolean isStreaming() {
+        return false;
+    }
+
+    /**
+     * Returns the active {@link ResponseStream} if this adapter is in streaming mode.
+     * @return the active {@link ResponseStream}, or {@code null} if not streaming
+     */
+    @Nullable
+    default ResponseStream getResponseStream() {
+        return null;
+    }
 
 }

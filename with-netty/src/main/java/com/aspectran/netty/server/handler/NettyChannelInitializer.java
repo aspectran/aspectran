@@ -19,6 +19,7 @@ import com.aspectran.netty.server.NettyContextRouter;
 import com.aspectran.netty.server.NettyListenerConfig;
 import com.aspectran.netty.server.handler.accesslog.NettyAccessLogHandler;
 import com.aspectran.netty.server.handler.encoding.NettyEncodingHandler;
+import com.aspectran.netty.server.handler.encoding.NettyHttpContentCompressor;
 import com.aspectran.netty.server.handler.logging.PathBasedLoggingGroupHandler;
 import com.aspectran.netty.server.handler.resource.NettyResourceHandler;
 import io.netty.channel.ChannelHandlerContext;
@@ -26,7 +27,6 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.socket.SocketChannel;
-import io.netty.handler.codec.http.HttpContentCompressor;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.HttpServerUpgradeHandler;
@@ -280,7 +280,7 @@ public class NettyChannelInitializer extends ChannelInitializer<SocketChannel> {
         if (encodingHandler != null) {
             p.addLast(COMPRESSOR_HANDLER_NAME, encodingHandler.createContentCompressor());
         } else if (contentCompression) {
-            p.addLast(COMPRESSOR_HANDLER_NAME, new HttpContentCompressor());
+            p.addLast(COMPRESSOR_HANDLER_NAME, new NettyHttpContentCompressor());
         }
 
         p.addLast(AGGREGATOR_HANDLER_NAME, new HttpObjectAggregator(maxContentLength));

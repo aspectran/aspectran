@@ -21,6 +21,7 @@ import com.aspectran.core.activity.response.ForwardResponse;
 import com.aspectran.core.activity.response.RedirectResponse;
 import com.aspectran.core.activity.response.Response;
 import com.aspectran.core.activity.response.dispatch.DispatchResponse;
+import com.aspectran.core.activity.response.stream.StreamingResponse;
 import com.aspectran.core.activity.response.transform.CustomTransformResponse;
 import com.aspectran.core.activity.response.transform.TransformResponseFactory;
 import com.aspectran.core.context.rule.ability.HasActionRules;
@@ -305,6 +306,18 @@ public class ResponseRule implements HasActionRules, HasResponseRules, Replicabl
      */
     @NonNull
     public static ResponseRule newInstance(@NonNull CustomTransformResponse response) {
+        ResponseRule responseRule = new ResponseRule(false);
+        responseRule.setResponse(response);
+        return responseRule;
+    }
+
+    /**
+     * Creates a new instance of ResponseRule from a StreamingResponse.
+     * @param response the streaming response
+     * @return a new ResponseRule instance
+     */
+    @NonNull
+    public static ResponseRule newInstance(@NonNull StreamingResponse response) {
         ResponseRule responseRule = new ResponseRule(false);
         responseRule.setResponse(response);
         return responseRule;

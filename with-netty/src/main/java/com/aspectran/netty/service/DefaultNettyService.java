@@ -202,7 +202,7 @@ public class DefaultNettyService extends AbstractNettyService {
         }
         Throwable cause = ExceptionUtils.getRootCause(t);
         logger.error("Error occurred while processing request: {}", activity.getFullRequestName(), t);
-        if (activity.getChannelHandlerContext().channel().isActive()) {
+        if (!activity.isStreaming() && activity.getChannelHandlerContext().channel().isActive()) {
             if (cause instanceof RequestMethodNotAllowedException) {
                 sendError(activity.getChannelHandlerContext(), activity.getRequest(), HttpResponseStatus.METHOD_NOT_ALLOWED, null);
             } else if (cause instanceof SizeLimitExceededException) {

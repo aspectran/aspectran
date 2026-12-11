@@ -36,6 +36,7 @@
                     <value>/</value>
                 </property>
                 <property name="initOrder" valueType="int">1</property>
+                <property name="asyncSupported" valueType="boolean">true</property>
             </bean>
         </property>
         <property name="filters" type="array">
@@ -45,6 +46,7 @@
                 <property name="mappingServlets" type="array">
                     <value>webActivityServlet</value>
                 </property>
+                <property name="asyncSupported" valueType="boolean">true</property>
                 <property name="initParams" type="map">
                     <entry name="bypasses">
                         /assets/**

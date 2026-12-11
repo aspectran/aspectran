@@ -15,6 +15,7 @@
  */
 package com.aspectran.core.activity.process.result;
 
+import com.aspectran.core.activity.response.stream.StreamingResponder;
 import com.aspectran.core.activity.response.transform.CustomTransformer;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.utils.Assert;
@@ -267,6 +268,17 @@ public class ProcessResult extends ArrayList<ContentResult> {
     @Nullable
     public CustomTransformer findTransformer() {
         return findResultValue(CustomTransformer.class);
+    }
+
+    /**
+     * Finds a {@link StreamingResponder} instance from the process results.
+     * This method iterates backwards through the action results, returning the
+     * first action result value that is an instance of {@link StreamingResponder}.
+     * @return a {@link StreamingResponder} instance, or {@code null} if not found
+     */
+    @Nullable
+    public StreamingResponder findStreamingResponder() {
+        return findResultValue(StreamingResponder.class);
     }
 
     /**

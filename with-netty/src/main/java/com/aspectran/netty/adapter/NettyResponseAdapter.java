@@ -16,6 +16,7 @@
 package com.aspectran.netty.adapter;
 
 import com.aspectran.core.activity.response.RedirectTarget;
+import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.adapter.AbstractResponseAdapter;
 import com.aspectran.core.context.rule.RedirectRule;
 import com.aspectran.netty.activity.NettyActivity;
@@ -30,16 +31,23 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
+import io.netty.handler.codec.http.DefaultHttpContent;
 import io.netty.handler.codec.http.DefaultHttpHeaders;
+import io.netty.handler.codec.http.DefaultHttpResponse;
 import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpHeaders;
 import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
+import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.handler.codec.http2.Http2StreamChannel;
+import io.netty.util.concurrent.ScheduledFuture;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -47,6 +55,11 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -82,6 +95,8 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
     private String reservedRedirectLocation;
 
     private boolean committed;
+
+    private NettyResponseStream responseStream;
 
     /**
      * Creates a new {@code NettyResponseAdapter}.
@@ -224,7 +239,7 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
     @Override
     public void commit() throws IOException {
-        if (committed) {
+        if (committed || responseStream != null) {
             return;
         }
         committed = true;
@@ -342,6 +357,63 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
         return path;
     }
 
+    @Override
+    public boolean isStreamingSupported() {
+        return true;
+    }
+
+    @Override
+    public boolean isStreaming() {
+        return (responseStream != null);
+    }
+
+    @Override
+    @Nullable
+    public ResponseStream getResponseStream() {
+        return responseStream;
+    }
+
+    @Override
+    public ResponseStream openStream(@Nullable Long timeout) throws IOException {
+        Assert.state(!committed && responseStream == null, "Cannot open stream; response already committed");
+        Assert.state(responseState == ResponseState.NONE,
+                "Cannot open stream after getOutputStream() or getWriter() has been called");
+
+        committed = true;
+        responseState = ResponseState.STREAM;
+
+        HttpResponse response = new DefaultHttpResponse(request.protocolVersion(), status);
+        response.headers().set(headers);
+        if (contentType != null && !response.headers().contains(HttpHeaderNames.CONTENT_TYPE)) {
+            response.headers().set(HttpHeaderNames.CONTENT_TYPE, getContentType());
+        }
+
+        boolean http2 = isHttp2();
+        boolean keepAlive = !http2 && isKeepAlive();
+        if (!http2) {
+            HttpUtil.setTransferEncodingChunked(response, true);
+            if (keepAlive) {
+                HttpUtil.setKeepAlive(response, true);
+            } else {
+                response.headers().set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE);
+            }
+        }
+
+        ChannelFuture headerFuture = ctx.writeAndFlush(response);
+        NettyResponseStream stream = new NettyResponseStream(ctx, http2, keepAlive);
+        headerFuture.addListener(future -> {
+            if (!future.isSuccess()) {
+                stream.handleWriteFailure(future.cause());
+            }
+        });
+        ctx.channel().closeFuture().addListener(future -> stream.handleClose());
+        if (timeout != null && timeout > 0L) {
+            stream.scheduleTimeout(timeout);
+        }
+        this.responseStream = stream;
+        return stream;
+    }
+
     /**
      * Sets the reserved redirect location header to be applied when the response is committed.
      * @param reservedRedirectLocation the redirect URL or path
@@ -364,6 +436,158 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
         NONE,
         STREAM,
         WRITER
+    }
+
+    private static final class NettyResponseStream implements ResponseStream {
+
+        private final ChannelHandlerContext ctx;
+
+        private final boolean http2;
+
+        private final boolean keepAlive;
+
+        private final AtomicBoolean open = new AtomicBoolean(true);
+
+        private final AtomicBoolean closeNotified = new AtomicBoolean(false);
+
+        private final List<Runnable> closeCallbacks = new CopyOnWriteArrayList<>();
+
+        private final List<Runnable> timeoutCallbacks = new CopyOnWriteArrayList<>();
+
+        private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
+
+        private volatile ScheduledFuture<?> timeoutFuture;
+
+        private NettyResponseStream(@NonNull ChannelHandlerContext ctx, boolean http2, boolean keepAlive) {
+            this.ctx = ctx;
+            this.http2 = http2;
+            this.keepAlive = keepAlive;
+        }
+
+        private void scheduleTimeout(long timeoutMillis) {
+            this.timeoutFuture = ctx.executor().schedule(
+                    this::handleTimeout, timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+
+        private void cancelTimeout() {
+            ScheduledFuture<?> future = this.timeoutFuture;
+            if (future != null) {
+                future.cancel(false);
+            }
+        }
+
+        @Override
+        public void write(byte[] data) throws IOException {
+            if (data == null || data.length == 0) {
+                return;
+            }
+            if (!open.get() || !ctx.channel().isActive()) {
+                throw new IOException("Response stream is closed");
+            }
+            ByteBuf buf = ctx.alloc().buffer(data.length);
+            buf.writeBytes(data);
+            ChannelFuture future = ctx.writeAndFlush(new DefaultHttpContent(buf));
+            future.addListener(f -> {
+                if (!f.isSuccess()) {
+                    handleWriteFailure(f.cause());
+                }
+            });
+        }
+
+        @Override
+        public void flush() throws IOException {
+            if (!open.get() || !ctx.channel().isActive()) {
+                throw new IOException("Response stream is closed");
+            }
+            ctx.flush();
+        }
+
+        @Override
+        public void complete() {
+            if (open.compareAndSet(true, false)) {
+                cancelTimeout();
+                ChannelFuture future = ctx.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT);
+                if (!http2 && !keepAlive) {
+                    future.addListener(ChannelFutureListener.CLOSE);
+                }
+                fireClose();
+            }
+        }
+
+        @Override
+        public void completeWithError(Throwable cause) {
+            if (open.compareAndSet(true, false)) {
+                cancelTimeout();
+                fireError(cause);
+                ctx.close();
+                fireClose();
+            }
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open.get() && ctx.channel().isActive();
+        }
+
+        @Override
+        public void onClose(Runnable callback) {
+            if (callback != null) {
+                closeCallbacks.add(callback);
+            }
+        }
+
+        @Override
+        public void onTimeout(Runnable callback) {
+            if (callback != null) {
+                timeoutCallbacks.add(callback);
+            }
+        }
+
+        @Override
+        public void onError(Consumer<Throwable> callback) {
+            if (callback != null) {
+                errorCallbacks.add(callback);
+            }
+        }
+
+        private void handleTimeout() {
+            for (Runnable callback : timeoutCallbacks) {
+                callback.run();
+            }
+            complete();
+        }
+
+        private void handleWriteFailure(Throwable cause) {
+            if (open.compareAndSet(true, false)) {
+                cancelTimeout();
+                fireError(cause);
+                ctx.close();
+                fireClose();
+            }
+        }
+
+        private void handleClose() {
+            open.set(false);
+            cancelTimeout();
+            fireClose();
+        }
+
+        private void fireError(Throwable cause) {
+            if (cause != null) {
+                for (Consumer<Throwable> callback : errorCallbacks) {
+                    callback.accept(cause);
+                }
+            }
+        }
+
+        private void fireClose() {
+            if (closeNotified.compareAndSet(false, true)) {
+                for (Runnable callback : closeCallbacks) {
+                    callback.run();
+                }
+            }
+        }
+
     }
 
 }

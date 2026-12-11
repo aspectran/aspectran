@@ -205,4 +205,49 @@ class NettyEncodingHandlerTest {
         channel.finishAndReleaseAll();
     }
 
+    @Test
+    void testEventStreamShouldNotCompress() {
+        EmbeddedChannel defaultChannel = new EmbeddedChannel(new NettyHttpContentCompressor());
+
+        HttpRequest req1 = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/sse/stream");
+        req1.headers().set(HttpHeaderNames.ACCEPT_ENCODING, "gzip");
+        defaultChannel.writeInbound(req1);
+
+        HttpResponse res1 = new DefaultHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK);
+        res1.headers().set(HttpHeaderNames.CONTENT_TYPE, "text/event-stream; charset=UTF-8");
+        defaultChannel.writeOutbound(res1);
+        defaultChannel.writeOutbound(new DefaultLastHttpContent(Unpooled.copiedBuffer("data:hello\n\n", StandardCharsets.UTF_8)));
+
+        HttpResponse outRes1 = defaultChannel.readOutbound();
+        assertNotNull(outRes1);
+        assertNull(outRes1.headers().get(HttpHeaderNames.CONTENT_ENCODING));
+
+        drainChannel(defaultChannel);
+        defaultChannel.finishAndReleaseAll();
+
+        ContentEncodingPredicates allText = new ContentEncodingPredicates();
+        allText.setMediaTypes(new String[] { "text/event-stream", "text/plain" });
+        NettyEncodingHandler sseConfiguredHandler = new NettyEncodingHandler();
+        sseConfiguredHandler.setEncodingProviders("gzip");
+        sseConfiguredHandler.setEncodingPredicates(allText);
+
+        EmbeddedChannel selectiveChannel = new EmbeddedChannel(sseConfiguredHandler.createContentCompressor());
+
+        HttpRequest req2 = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/sse/stream");
+        req2.headers().set(HttpHeaderNames.ACCEPT_ENCODING, "gzip");
+        selectiveChannel.writeInbound(req2);
+
+        HttpResponse res2 = new DefaultHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK);
+        res2.headers().set(HttpHeaderNames.CONTENT_TYPE, "text/event-stream");
+        selectiveChannel.writeOutbound(res2);
+        selectiveChannel.writeOutbound(new DefaultLastHttpContent(Unpooled.copiedBuffer("data:hello\n\n", StandardCharsets.UTF_8)));
+
+        HttpResponse outRes2 = selectiveChannel.readOutbound();
+        assertNotNull(outRes2);
+        assertNull(outRes2.headers().get(HttpHeaderNames.CONTENT_ENCODING));
+
+        drainChannel(selectiveChannel);
+        selectiveChannel.finishAndReleaseAll();
+    }
+
 }

@@ -501,6 +501,12 @@ public interface HttpHeaders {
     String WWW_AUTHENTICATE = "WWW-Authenticate";
 
     /**
+     * The X-Accel-Buffering header controls whether a reverse proxy (such as Nginx)
+     * should buffer the response before sending it to the client.
+     */
+    String X_ACCEL_BUFFERING = "X-Accel-Buffering";
+
+    /**
      * The X-Authorization header is used to carry authorization information for HTTP requests.
      */
     String X_AUTHORIZATION = "X-Authorization";

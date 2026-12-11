@@ -180,7 +180,7 @@ public class DefaultTowService extends AbstractTowService {
         }
         Throwable cause = ExceptionUtils.getRootCause(t);
         logger.error("Error occurred while processing request: {}", activity.getFullRequestName(), t);
-        if (!activity.getExchange().isComplete()) {
+        if (!activity.isStreaming() && !activity.getExchange().isComplete()) {
             if (cause instanceof RequestMethodNotAllowedException) {
                 sendError(activity.getExchange(), HttpStatus.METHOD_NOT_ALLOWED, null);
             } else if (cause instanceof SizeLimitExceededException) {

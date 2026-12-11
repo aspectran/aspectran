@@ -19,17 +19,31 @@ import com.aspectran.core.activity.Activity;
 import com.aspectran.core.activity.response.RedirectTarget;
 import com.aspectran.core.activity.response.Response;
 import com.aspectran.core.activity.response.ResponseException;
+import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.activity.response.transform.TransformResponse;
 import com.aspectran.core.adapter.AbstractResponseAdapter;
 import com.aspectran.core.context.rule.RedirectRule;
 import com.aspectran.core.context.rule.type.FormatType;
+import com.aspectran.utils.Assert;
+import com.aspectran.web.servlet.activity.ServletWebActivity;
 import com.aspectran.web.support.util.WebUtils;
+import jakarta.servlet.AsyncContext;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Writer;
 import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * An adapter that wraps a {@link jakarta.servlet.http.HttpServletResponse},
@@ -46,6 +60,8 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
     private boolean precommitDone;
 
     private String reservedRedirectLocation;
+
+    private ServletResponseStream responseStream;
 
     /**
      * Creates a new {@code HttpServletResponseAdapter}.
@@ -133,6 +149,9 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public void commit() throws IOException {
+        if (responseStream != null) {
+            return;
+        }
         if (reservedRedirectLocation != null) {
             getHttpServletResponse().sendRedirect(reservedRedirectLocation);
             reservedRedirectLocation = null;
@@ -145,6 +164,7 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public void reset() {
+        Assert.state(responseStream == null, "Cannot reset response; streaming already started");
         getHttpServletResponse().reset();
         reservedRedirectLocation = null;
     }
@@ -199,6 +219,86 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
         return getHttpServletResponse().encodeURL(path);
     }
 
+    @Override
+    public boolean isStreamingSupported() {
+        return (getHttpServletRequest() != null);
+    }
+
+    @Override
+    public boolean isStreaming() {
+        return (responseStream != null);
+    }
+
+    @Override
+    @Nullable
+    public ResponseStream getResponseStream() {
+        return responseStream;
+    }
+
+    @Override
+    public ResponseStream openStream(@Nullable Long timeout) throws IOException {
+        Assert.state(responseStream == null, "Streaming response already opened");
+        HttpServletRequest request = getHttpServletRequest();
+        Assert.state(request != null, "HttpServletRequest is not available");
+        if (!request.isAsyncSupported()) {
+            throw new IllegalStateException(
+                    "Async is not supported for this servlet request; ensure asyncSupported=true is configured");
+        }
+
+        precommitDone = true;
+
+        final AsyncContext asyncContext;
+        if (request.isAsyncStarted()) {
+            asyncContext = request.getAsyncContext();
+        } else {
+            asyncContext = request.startAsync();
+        }
+        if (timeout != null) {
+            asyncContext.setTimeout(timeout);
+        }
+
+        HttpServletResponse response = getHttpServletResponse();
+        ServletOutputStream servletOutputStream = response.getOutputStream();
+        response.flushBuffer();
+
+        ServletResponseStream stream = new ServletResponseStream(asyncContext, servletOutputStream);
+        asyncContext.addListener(new AsyncListener() {
+            @Override
+            public void onComplete(AsyncEvent event) {
+                stream.handleClose();
+            }
+
+            @Override
+            public void onTimeout(AsyncEvent event) {
+                stream.handleTimeout();
+            }
+
+            @Override
+            public void onError(AsyncEvent event) {
+                stream.handleError(event.getThrowable());
+            }
+
+            @Override
+            public void onStartAsync(AsyncEvent event) {
+                // no-op
+            }
+        });
+        this.responseStream = stream;
+        return stream;
+    }
+
+    @Nullable
+    private HttpServletRequest getHttpServletRequest() {
+        if (activity instanceof ServletWebActivity servletWebActivity) {
+            return servletWebActivity.getRequest();
+        }
+        if (activity.getRequestAdapter() != null &&
+                activity.getRequestAdapter().getAdaptee() instanceof HttpServletRequest request) {
+            return request;
+        }
+        return null;
+    }
+
     /**
      * Returns the underlying {@link HttpServletResponse}.
      * @return the native servlet response
@@ -227,6 +327,145 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
                 }
             }
         }
+    }
+
+    private static final class ServletResponseStream implements ResponseStream {
+
+        private final AsyncContext asyncContext;
+
+        private final ServletOutputStream outputStream;
+
+        private final Object writeLock = new Object();
+
+        private final AtomicBoolean open = new AtomicBoolean(true);
+
+        private final AtomicBoolean closeNotified = new AtomicBoolean(false);
+
+        private final List<Runnable> closeCallbacks = new CopyOnWriteArrayList<>();
+
+        private final List<Runnable> timeoutCallbacks = new CopyOnWriteArrayList<>();
+
+        private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
+
+        private ServletResponseStream(@NonNull AsyncContext asyncContext, @NonNull ServletOutputStream outputStream) {
+            this.asyncContext = asyncContext;
+            this.outputStream = outputStream;
+        }
+
+        @Override
+        public void write(byte[] data) throws IOException {
+            if (data == null || data.length == 0) {
+                return;
+            }
+            synchronized (writeLock) {
+                if (!open.get()) {
+                    throw new IOException("Response stream is closed");
+                }
+                outputStream.write(data);
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            synchronized (writeLock) {
+                if (!open.get()) {
+                    throw new IOException("Response stream is closed");
+                }
+                outputStream.flush();
+            }
+        }
+
+        @Override
+        public void complete() {
+            if (open.compareAndSet(true, false)) {
+                try {
+                    asyncContext.complete();
+                } catch (IllegalStateException ignored) {
+                    // AsyncContext may already be completed or dispatched
+                }
+                fireClose();
+            }
+        }
+
+        @Override
+        public void completeWithError(Throwable cause) {
+            if (open.compareAndSet(true, false)) {
+                fireError(cause);
+                try {
+                    asyncContext.complete();
+                } catch (IllegalStateException ignored) {
+                    // AsyncContext may already be completed or dispatched
+                }
+                fireClose();
+            }
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open.get();
+        }
+
+        @Override
+        public void onClose(Runnable callback) {
+            if (callback != null) {
+                closeCallbacks.add(callback);
+            }
+        }
+
+        @Override
+        public void onTimeout(Runnable callback) {
+            if (callback != null) {
+                timeoutCallbacks.add(callback);
+            }
+        }
+
+        @Override
+        public void onError(Consumer<Throwable> callback) {
+            if (callback != null) {
+                errorCallbacks.add(callback);
+            }
+        }
+
+        private void handleTimeout() {
+            for (Runnable callback : timeoutCallbacks) {
+                callback.run();
+            }
+            complete();
+        }
+
+        private void handleError(Throwable cause) {
+            if (open.compareAndSet(true, false)) {
+                fireError(cause);
+                try {
+                    asyncContext.complete();
+                } catch (IllegalStateException ignored) {
+                    // AsyncContext may already be completed or dispatched
+                }
+                fireClose();
+            }
+        }
+
+        private void handleClose() {
+            open.set(false);
+            fireClose();
+        }
+
+        private void fireError(Throwable cause) {
+            if (cause != null) {
+                for (Consumer<Throwable> callback : errorCallbacks) {
+                    callback.accept(cause);
+                }
+            }
+        }
+
+        private void fireClose() {
+            if (closeNotified.compareAndSet(false, true)) {
+                for (Runnable callback : closeCallbacks) {
+                    callback.run();
+                }
+            }
+        }
+
     }
 
 }

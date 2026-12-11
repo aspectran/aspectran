@@ -28,7 +28,8 @@ public enum ResponseType {
     DISPATCH("dispatch"),
     FORWARD("forward"),
     REDIRECT("redirect"),
-    TEMPLATE("template");
+    TEMPLATE("template"),
+    STREAM("stream");
 
     private final String alias;
 

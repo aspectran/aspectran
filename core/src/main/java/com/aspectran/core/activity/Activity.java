@@ -227,6 +227,15 @@ public interface Activity {
     boolean isResponded();
 
     /**
+     * Returns whether this activity has switched into streaming response mode.
+     * @return {@code true} if the response adapter is streaming; {@code false} otherwise
+     */
+    default boolean isStreaming() {
+        ResponseAdapter responseAdapter = getResponseAdapter();
+        return (responseAdapter != null && responseAdapter.isStreaming());
+    }
+
+    /**
      * Returns whether an exception was raised during the activity's execution.
      * @return {@code true} if an exception was raised; {@code false} otherwise
      */

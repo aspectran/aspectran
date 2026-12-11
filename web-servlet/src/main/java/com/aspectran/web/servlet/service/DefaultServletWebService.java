@@ -155,6 +155,9 @@ public class DefaultServletWebService extends AbstractServletWebService {
 
             @Override
             public void onTimeout(AsyncEvent asyncEvent) {
+                if (activity.isStreaming()) {
+                    return;
+                }
                 if (!activity.isResponded() && !activity.isExceptionRaised()) {
                     activity.setRaisedException(new ActivityTerminatedException("Async Timeout " + asyncEvent));
                 } else {
@@ -176,7 +179,9 @@ public class DefaultServletWebService extends AbstractServletWebService {
         });
         asyncContext.start(() -> {
             perform(activity);
-            asyncContext.complete();
+            if (!activity.isStreaming()) {
+                asyncContext.complete();
+            }
         });
     }
 
@@ -237,7 +242,7 @@ public class DefaultServletWebService extends AbstractServletWebService {
             t = e;
         }
         logger.error("Error occurred while processing request: {}", activity.getFullRequestName(), t);
-        if (!activity.getResponse().isCommitted()) {
+        if (!activity.isStreaming() && !activity.getResponse().isCommitted()) {
             Throwable cause = ExceptionUtils.getRootCause(t);
             if (cause instanceof RequestMethodNotAllowedException) {
                 sendError(activity.getResponse(), HttpServletResponse.SC_METHOD_NOT_ALLOWED, null);

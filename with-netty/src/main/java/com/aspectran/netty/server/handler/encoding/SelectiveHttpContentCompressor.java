@@ -17,19 +17,19 @@ package com.aspectran.netty.server.handler.encoding;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.compression.CompressionOptions;
-import io.netty.handler.codec.http.HttpContentCompressor;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.HttpResponse;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An {@link HttpContentCompressor} that selectively compresses HTTP responses based on
+ * A {@link NettyHttpContentCompressor} that selectively compresses HTTP responses based on
  * configured {@link ContentEncodingPredicates} (such as media types, minimum size, and user agent).
  *
  * <p>Created: 2026-09-03</p>
  */
-public class SelectiveHttpContentCompressor extends HttpContentCompressor {
+public class SelectiveHttpContentCompressor extends NettyHttpContentCompressor {
 
     private final ContentEncodingPredicates[] encodingPredicates;
 
@@ -43,9 +43,7 @@ public class SelectiveHttpContentCompressor extends HttpContentCompressor {
     public SelectiveHttpContentCompressor(
             @Nullable ContentEncodingPredicates[] encodingPredicates,
             CompressionOptions... compressionOptions) {
-        super(compressionOptions != null && compressionOptions.length > 0
-                ? compressionOptions
-                : new CompressionOptions[0]);
+        super(compressionOptions);
         this.encodingPredicates = encodingPredicates;
     }
 
@@ -58,7 +56,10 @@ public class SelectiveHttpContentCompressor extends HttpContentCompressor {
     }
 
     @Override
-    protected Result beginEncode(HttpResponse headers, String acceptEncoding) throws Exception {
+    protected Result beginEncode(@NonNull HttpResponse headers, String acceptEncoding) throws Exception {
+        if (isEventStream(headers)) {
+            return null;
+        }
         if (encodingPredicates != null && encodingPredicates.length > 0) {
             boolean matched = false;
             for (ContentEncodingPredicates predicate : encodingPredicates) {

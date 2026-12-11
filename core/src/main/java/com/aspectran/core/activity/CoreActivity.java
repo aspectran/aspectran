@@ -29,6 +29,7 @@ import com.aspectran.core.activity.request.RequestParseException;
 import com.aspectran.core.activity.response.ForwardResponse;
 import com.aspectran.core.activity.response.Response;
 import com.aspectran.core.activity.response.ResponseException;
+import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.asel.token.Token;
@@ -507,7 +508,7 @@ public class CoreActivity extends AdviceActivity {
                 }
                 getRequestAdapter().cleanupFileParameters();
             }
-            if (getResponseAdapter() != null && !isExceptionRaised()) {
+            if (getResponseAdapter() != null && !isExceptionRaised() && !getResponseAdapter().isStreaming()) {
                 getResponseAdapter().commit();
             }
         } catch (Exception e) {
@@ -530,6 +531,16 @@ public class CoreActivity extends AdviceActivity {
      * @throws Exception the original raised exception, if not handled by any rule
      */
     private void handleRaisedException() throws Exception {
+        if (getResponseAdapter() != null && getResponseAdapter().isStreaming()) {
+            Throwable raised = getRaisedException();
+            logger.error("Error occurred after streaming response started", raised);
+            ResponseStream stream = getResponseAdapter().getResponseStream();
+            if (stream != null) {
+                stream.completeWithError(raised);
+            }
+            clearRaisedException();
+            return;
+        }
         try {
             if (translet != null) {
                 response();
@@ -549,6 +560,9 @@ public class CoreActivity extends AdviceActivity {
      * active AOP aspects. This method resets the response state before processing the rules.</p>
      */
     private void processExceptionRules() {
+        if (getResponseAdapter() != null && getResponseAdapter().isStreaming()) {
+            return;
+        }
         reserveResponse(null);
         responded = false;
         setExceptionHandled(false);
