@@ -23,7 +23,6 @@ import com.aspectran.core.activity.TransletNotFoundException;
 import com.aspectran.core.activity.request.RequestParseException;
 import com.aspectran.core.adapter.ResponseAdapter;
 import com.aspectran.core.adapter.SessionAdapter;
-import com.aspectran.core.context.rule.TransletRule;
 import com.aspectran.core.context.rule.type.MethodType;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.StringUtils;
@@ -68,10 +67,6 @@ public class ServletWebActivity extends CoreActivity {
     private String requestName;
 
     private MethodType requestMethod;
-
-    private boolean async;
-
-    private Long timeout;
 
     /**
      * Instantiates a new WebActivity.
@@ -190,23 +185,6 @@ public class ServletWebActivity extends CoreActivity {
     }
 
     /**
-     * Returns whether this activity is configured for asynchronous execution.
-     * @return {@code true} if asynchronous execution is enabled, {@code false} otherwise
-     */
-    public boolean isAsync() {
-        return async;
-    }
-
-    /**
-     * Returns the timeout for asynchronous execution in milliseconds.
-     * @return the timeout in milliseconds, or {@code null} if no timeout is set
-     */
-    @Nullable
-    public Long getTimeout() {
-        return timeout;
-    }
-
-    /**
      * Prepares this activity for execution by validating and applying the
      * configured request name and method.
      * @throws TransletNotFoundException if the target request cannot be found
@@ -238,16 +216,6 @@ public class ServletWebActivity extends CoreActivity {
         }
 
         super.prepare(requestName, requestMethod);
-    }
-
-    @Override
-    protected void prepare(@NonNull String requestName,
-                           @NonNull MethodType requestMethod,
-                           @NonNull TransletRule transletRule)
-            throws ActivityPrepareException {
-        this.async = transletRule.isAsync();
-        this.timeout = transletRule.getTimeout();
-        super.prepare(requestName, requestMethod, transletRule);
     }
 
     @Override

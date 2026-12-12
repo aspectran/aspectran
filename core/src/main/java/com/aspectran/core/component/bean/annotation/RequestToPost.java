@@ -39,7 +39,7 @@ public @interface RequestToPost {
     /** Whether to execute asynchronously. */
     boolean async() default false;
 
-    /** Timeout in milliseconds for async execution (-1 for no timeout). */
+    /** Timeout in milliseconds for request execution (-1 for no timeout). */
     long timeout() default -1L;
 
 }

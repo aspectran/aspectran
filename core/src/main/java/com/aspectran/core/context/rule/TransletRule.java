@@ -220,7 +220,7 @@ public class TransletRule
     }
 
     /**
-     * Gets the timeout for asynchronous execution.
+     * Gets the timeout for request execution.
      * @return the timeout in milliseconds
      */
     public Long getTimeout() {
@@ -228,7 +228,7 @@ public class TransletRule
     }
 
     /**
-     * Sets the timeout for asynchronous execution.
+     * Sets the timeout for request execution.
      * @param timeout the timeout in milliseconds
      */
     public void setTimeout(Long timeout) {

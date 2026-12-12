@@ -24,6 +24,7 @@ import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.rule.type.MethodType;
 import com.aspectran.core.service.CoreService;
 import com.aspectran.netty.activity.NettyActivity;
+import com.aspectran.netty.adapter.NettyResponseAdapter;
 import com.aspectran.netty.server.NettyContext;
 import com.aspectran.utils.DurationUtils;
 import com.aspectran.utils.ExceptionUtils;
@@ -45,6 +46,7 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http2.Http2StreamChannel;
+import io.netty.util.concurrent.ScheduledFuture;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -55,6 +57,8 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.aspectran.core.component.session.MaxSessionsExceededException.MAX_SESSIONS_EXCEEDED;
 
@@ -151,7 +155,21 @@ public class DefaultNettyService extends AbstractNettyService {
         return true;
     }
 
-    private void perform(NettyActivity activity) {
+    private void perform(@NonNull NettyActivity activity) {
+        Long timeout = activity.getTimeout();
+        ScheduledFuture<?> timeoutFuture = null;
+        AtomicBoolean timedOut = null;
+
+        if (timeout != null && timeout > 0L) {
+            ChannelHandlerContext ctx = activity.getChannelHandlerContext();
+            Thread workerThread = (!ctx.executor().inEventLoop() ? Thread.currentThread() : null);
+            AtomicBoolean timeoutFlag = new AtomicBoolean(false);
+            timedOut = timeoutFlag;
+            timeoutFuture = ctx.executor().schedule(() ->
+                    handleExecutionTimeout(activity, workerThread, timeoutFlag),
+                    timeout, TimeUnit.MILLISECONDS);
+        }
+
         ClassLoader origClassLoader = ThreadContextHelper.overrideClassLoader(getServiceClassLoader());
         try {
             activity.perform();
@@ -160,9 +178,43 @@ public class DefaultNettyService extends AbstractNettyService {
                 logger.debug("Activity terminated: {}", e.getMessage());
             }
         } catch (Exception e) {
-            sendError(activity, e);
+            if (timedOut == null || !timedOut.get()) {
+                sendError(activity, e);
+            } else if (logger.isDebugEnabled()) {
+                logger.debug("Timed-out activity finished with exception: {}", activity.getFullRequestName(), e);
+            }
         } finally {
+            if (timeoutFuture != null) {
+                timeoutFuture.cancel(false);
+            }
+            if (timedOut != null && timedOut.get()) {
+                // Clear any interrupt flag left by handleExecutionTimeout() before returning the thread to the pool
+                Thread.interrupted();
+            }
+            if (!activity.isStreaming() && activity.getResponseAdapter() instanceof NettyResponseAdapter responseAdapter) {
+                responseAdapter.releaseBuffer();
+            }
             ThreadContextHelper.restoreClassLoader(origClassLoader);
+        }
+    }
+
+    private void handleExecutionTimeout(
+            @NonNull NettyActivity activity,
+            @Nullable Thread workerThread,
+            @NonNull AtomicBoolean timedOut) {
+        if (activity.isStreaming() || !activity.tryMarkResponseCommitted()) {
+            return;
+        }
+        timedOut.set(true);
+        activity.markTimedOut("Request execution timed out after " + activity.getTimeout() + " ms");
+        logger.warn("Request execution timed out after {} ms: {}",
+                activity.getTimeout(), activity.getFullRequestName());
+        if (workerThread != null) {
+            workerThread.interrupt();
+        }
+        ChannelHandlerContext ctx = activity.getChannelHandlerContext();
+        if (ctx.channel().isActive()) {
+            sendError(ctx, activity.getRequest(), HttpResponseStatus.GATEWAY_TIMEOUT, null);
         }
     }
 
@@ -202,7 +254,8 @@ public class DefaultNettyService extends AbstractNettyService {
         }
         Throwable cause = ExceptionUtils.getRootCause(t);
         logger.error("Error occurred while processing request: {}", activity.getFullRequestName(), t);
-        if (!activity.isStreaming() && activity.getChannelHandlerContext().channel().isActive()) {
+        if (!activity.isStreaming() && activity.tryMarkResponseCommitted() &&
+                activity.getChannelHandlerContext().channel().isActive()) {
             if (cause instanceof RequestMethodNotAllowedException) {
                 sendError(activity.getChannelHandlerContext(), activity.getRequest(), HttpResponseStatus.METHOD_NOT_ALLOWED, null);
             } else if (cause instanceof SizeLimitExceededException) {
@@ -239,7 +292,9 @@ public class DefaultNettyService extends AbstractNettyService {
             logger.debug(tsb.toString());
         }
         ByteBuf content = (msg != null ? Unpooled.copiedBuffer(msg, StandardCharsets.UTF_8) : Unpooled.EMPTY_BUFFER);
-        FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, content);
+        HttpVersion protocolVersion = (request != null && request.protocolVersion() != null ?
+                request.protocolVersion() : HttpVersion.HTTP_1_1);
+        FullHttpResponse response = new DefaultFullHttpResponse(protocolVersion, status, content);
         if (msg != null) {
             response.headers().set(HttpHeaderNames.CONTENT_TYPE, "text/plain; charset=UTF-8");
         }
@@ -247,8 +302,12 @@ public class DefaultNettyService extends AbstractNettyService {
             response.headers().set(HttpHeaderNames.RETRY_AFTER, retryAfter);
         }
         HttpUtil.setContentLength(response, content.readableBytes());
-        boolean keepAlive = request != null && HttpUtil.isKeepAlive(request) && status.code() < 400;
-        if (keepAlive) {
+        boolean http2 = (ctx.channel() instanceof Http2StreamChannel) ||
+                (request != null && request.protocolVersion() != null && request.protocolVersion().majorVersion() >= 2);
+        boolean keepAlive = !http2 && request != null && HttpUtil.isKeepAlive(request) && status.code() < 400;
+        if (http2) {
+            ctx.writeAndFlush(response);
+        } else if (keepAlive) {
             HttpUtil.setKeepAlive(response, true);
             ctx.writeAndFlush(response);
         } else {

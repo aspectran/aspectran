@@ -37,6 +37,7 @@ import com.aspectran.utils.ExceptionUtils;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.utils.StringifyContext;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,6 +75,9 @@ public abstract class AbstractActivity implements Activity {
     private Exception raisedException;
 
     private boolean exceptionHandled;
+
+    /** The timeout exception recorded if this activity exceeded its execution timeout. */
+    private volatile ActivityTimeoutException timeoutException;
 
     /** Arbitrary settings stored at the activity scope. */
     private Map<String, Object> settings;
@@ -290,6 +294,54 @@ public abstract class AbstractActivity implements Activity {
 
     protected void setExceptionHandled(boolean exceptionHandled) {
         this.exceptionHandled = exceptionHandled;
+    }
+
+    @Override
+    public boolean isTimedOut() {
+        return (timeoutException != null);
+    }
+
+    /**
+     * Returns the {@link ActivityTimeoutException} recorded when this activity timed out.
+     * @return the timeout exception, or {@code null} if the activity has not timed out
+     */
+    @Nullable
+    public ActivityTimeoutException getTimeoutException() {
+        return timeoutException;
+    }
+
+    /**
+     * Marks this activity as having exceeded its execution timeout.
+     * <p>This method may be called asynchronously from a timeout timer thread.</p>
+     * @param message the detail message describing the timeout
+     */
+    public void markTimedOut(String message) {
+        if (this.timeoutException == null) {
+            this.timeoutException = new ActivityTimeoutException(message);
+        }
+    }
+
+    /**
+     * Marks this activity as having exceeded its execution timeout with the given cause.
+     * <p>This method may be called asynchronously from a timeout timer thread.</p>
+     * @param message the detail message describing the timeout
+     * @param cause the underlying cause, if any
+     */
+    public void markTimedOut(String message, @Nullable Throwable cause) {
+        if (this.timeoutException == null) {
+            this.timeoutException = new ActivityTimeoutException(message, cause);
+        }
+    }
+
+    /**
+     * Normalizes the raised exception to {@link #getTimeoutException()} when timed out.
+     */
+    protected void setTimeoutRaisedException() {
+        ActivityTimeoutException ex = this.timeoutException;
+        if (ex != null) {
+            this.raisedException = ex;
+            this.exceptionHandled = false;
+        }
     }
 
     @Override

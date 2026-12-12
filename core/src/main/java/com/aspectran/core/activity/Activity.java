@@ -35,6 +35,7 @@ import com.aspectran.core.context.rule.ExceptionRule;
 import com.aspectran.core.context.rule.SettingsAdviceRule;
 import com.aspectran.core.support.i18n.locale.LocaleResolver;
 import com.aspectran.utils.StringifyContext;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -85,6 +86,10 @@ public interface Activity {
         WEB
     }
 
+    //---------------------------------------------------------------------
+    // Core Context & Environment Methods
+    //---------------------------------------------------------------------
+
     /**
      * Returns the operating mode of the currently running activity.
      * @return the {@link Mode} for the currently running activity
@@ -122,6 +127,10 @@ public interface Activity {
      */
     Environment getEnvironment();
 
+    //---------------------------------------------------------------------
+    // Adapter Methods
+    //---------------------------------------------------------------------
+
     /**
      * Returns the {@link ApplicationAdapter} for the current application environment.
      * @return the application adapter
@@ -151,6 +160,10 @@ public interface Activity {
      * @return the response adapter
      */
     ResponseAdapter getResponseAdapter();
+
+    //---------------------------------------------------------------------
+    // Execution & Lifecycle Methods
+    //---------------------------------------------------------------------
 
     /**
      * Performs the prepared activity, executing the translet's lifecycle.
@@ -183,6 +196,35 @@ public interface Activity {
     void terminate(String cause) throws ActivityTerminatedException;
 
     /**
+     * Returns whether this activity is configured for asynchronous execution.
+     * @return {@code true} if asynchronous execution is enabled; {@code false} otherwise
+     */
+    default boolean isAsync() {
+        return false;
+    }
+
+    /**
+     * Returns the request execution timeout for this activity in milliseconds.
+     * @return the timeout in milliseconds, or {@code null} if no timeout is configured
+     */
+    @Nullable
+    default Long getTimeout() {
+        return null;
+    }
+
+    /**
+     * Returns whether this activity has exceeded its execution timeout.
+     * @return {@code true} if the activity has timed out; {@code false} otherwise
+     */
+    default boolean isTimedOut() {
+        return false;
+    }
+
+    //---------------------------------------------------------------------
+    // Translet & Result Methods
+    //---------------------------------------------------------------------
+
+    /**
      * Returns the {@link Translet} instance associated with this activity.
      * @return the current translet
      */
@@ -207,6 +249,10 @@ public interface Activity {
      * @return the current {@link ActivityData}
      */
     ActivityData getActivityData();
+
+    //---------------------------------------------------------------------
+    // Response-related Methods
+    //---------------------------------------------------------------------
 
     /**
      * Returns the originally declared {@link Response} for this activity.
@@ -234,6 +280,10 @@ public interface Activity {
         ResponseAdapter responseAdapter = getResponseAdapter();
         return (responseAdapter != null && responseAdapter.isStreaming());
     }
+
+    //---------------------------------------------------------------------
+    // Exception Handling Methods
+    //---------------------------------------------------------------------
 
     /**
      * Returns whether an exception was raised during the activity's execution.
@@ -271,6 +321,17 @@ public interface Activity {
     void clearRaisedException();
 
     /**
+     * Handles exceptions based on a list of exception rules.
+     * This method typically dispatches to an error handling translet or performs other recovery actions.
+     * @param exceptionRuleList the list of exception rules to apply
+     */
+    void handleException(List<ExceptionRule> exceptionRuleList);
+
+    //---------------------------------------------------------------------
+    // Advice & Settings Methods
+    //---------------------------------------------------------------------
+
+    /**
      * Dynamically registers an aspect rule with the current activity context.
      * This allows for runtime modification of AOP behavior.
      * @param aspectRule the aspect rule to register
@@ -295,11 +356,46 @@ public interface Activity {
     void executeAdvice(AdviceRule adviceRule) throws AdviceException;
 
     /**
-     * Handles exceptions based on a list of exception rules.
-     * This method typically dispatches to an error handling translet or performs other recovery actions.
-     * @param exceptionRuleList the list of exception rules to apply
+     * Returns the advice bean instance associated with the given aspect ID.
+     * @param <V> the type of the advice bean
+     * @param aspectId the ID of the aspect
+     * @return the advice bean object, or {@code null} if not found
      */
-    void handleException(List<ExceptionRule> exceptionRuleList);
+    <V> V getAdviceBean(String aspectId);
+
+    /**
+     * Returns the advice bean instance or the result of the BEFORE advice
+     * associated with the given aspect ID.
+     * @param <V> the type of the advice object
+     * @param aspectId the ID of the aspect
+     * @return the advice object, or {@code null} if not found
+     * @since 9.4.3
+     */
+    <V> V getAvailableAdvice(String aspectId);
+
+    /**
+     * Returns the value produced by the registered BEFORE advice for the given aspect ID.
+     * @param <V> the result type
+     * @param aspectId the aspect identifier
+     * @return the BEFORE advice result, or {@code null} if none
+     */
+    <V> V getBeforeAdviceResult(String aspectId);
+
+    /**
+     * Returns the value produced by the registered AFTER advice for the given aspect ID.
+     * @param <V> the result type
+     * @param aspectId the aspect identifier
+     * @return the AFTER advice result, or {@code null} if none
+     */
+    <V> V getAfterAdviceResult(String aspectId);
+
+    /**
+     * Returns the value produced by the registered FINALLY advice for the given aspect ID.
+     * @param <V> the result type
+     * @param aspectId the aspect identifier
+     * @return the FINALLY advice result, or {@code null} if none
+     */
+    <V> V getFinallyAdviceResult(String aspectId);
 
     /**
      * Returns the value of a specified setting from the current activity scope.
@@ -316,6 +412,10 @@ public interface Activity {
      * @param value the value to set for the setting
      */
     void putSetting(String name, Object value);
+
+    //---------------------------------------------------------------------
+    // Hint Stack Methods
+    //---------------------------------------------------------------------
 
     /**
      * Returns a hint of the specified type from the activity's hint stack,
@@ -359,6 +459,10 @@ public interface Activity {
      * @param count the number of items to pop
      */
     void popHint(int count);
+
+    //---------------------------------------------------------------------
+    // Support & Evaluation Methods
+    //---------------------------------------------------------------------
 
     /**
      * Returns whether a {@link StringifyContext} is available for this activity.
@@ -433,47 +537,9 @@ public interface Activity {
      */
     <V> V evaluate(String expression, Class<V> type);
 
-    /**
-     * Returns the advice bean instance associated with the given aspect ID.
-     * @param <V> the type of the advice bean
-     * @param aspectId the ID of the aspect
-     * @return the advice bean object, or {@code null} if not found
-     */
-    <V> V getAdviceBean(String aspectId);
-
-    /**
-     * Returns the advice bean instance or the result of the BEFORE advice
-     * associated with the given aspect ID.
-     * @param <V> the type of the advice object
-     * @param aspectId the ID of the aspect
-     * @return the advice object, or {@code null} if not found
-     * @since 9.4.3
-     */
-    <V> V getAvailableAdvice(String aspectId);
-
-    /**
-     * Returns the value produced by the registered BEFORE advice for the given aspect ID.
-     * @param <V> the result type
-     * @param aspectId the aspect identifier
-     * @return the BEFORE advice result, or {@code null} if none
-     */
-    <V> V getBeforeAdviceResult(String aspectId);
-
-    /**
-     * Returns the value produced by the registered AFTER advice for the given aspect ID.
-     * @param <V> the result type
-     * @param aspectId the aspect identifier
-     * @return the AFTER advice result, or {@code null} if none
-     */
-    <V> V getAfterAdviceResult(String aspectId);
-
-    /**
-     * Returns the value produced by the registered FINALLY advice for the given aspect ID.
-     * @param <V> the result type
-     * @param aspectId the aspect identifier
-     * @return the FINALLY advice result, or {@code null} if none
-     */
-    <V> V getFinallyAdviceResult(String aspectId);
+    //---------------------------------------------------------------------
+    // Bean Registry Methods
+    //---------------------------------------------------------------------
 
     /**
      * Returns an instance of the bean that matches the given ID.

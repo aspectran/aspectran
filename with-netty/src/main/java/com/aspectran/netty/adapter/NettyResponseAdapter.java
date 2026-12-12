@@ -95,7 +95,7 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
     private String reservedRedirectLocation;
 
-    private boolean committed;
+    private final AtomicBoolean committed;
 
     private NettyResponseStream responseStream;
 
@@ -110,6 +110,7 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
         this.ctx = ctx;
         this.request = request;
         this.activity = activity;
+        this.committed = (activity != null ? activity.getResponseCommitted() : new AtomicBoolean(false));
     }
 
     /**
@@ -240,10 +241,9 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
     @Override
     public void commit() throws IOException {
-        if (committed || responseStream != null) {
+        if (responseStream != null || !committed.compareAndSet(false, true)) {
             return;
         }
-        committed = true;
 
         if (reservedRedirectLocation != null) {
             headers.set(HttpHeaderNames.LOCATION, reservedRedirectLocation);
@@ -258,6 +258,9 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
         ByteBuf content = (buffer != null ? buffer : Unpooled.EMPTY_BUFFER);
         int contentLength = content.readableBytes();
+        this.buffer = null;
+        this.outputStream = null;
+        this.writer = null;
 
         final FullHttpResponse response;
         if (isLegacyHead()) {
@@ -313,12 +316,38 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
      * @return true if the response is committed; false otherwise
      */
     public boolean isCommitted() {
-        return committed;
+        return committed.get();
+    }
+
+    /**
+     * Atomically marks this response adapter as committed so that only one party
+     * (normal completion, streaming handoff, or timeout handler) can emit a response.
+     * @return {@code true} if this call transitioned the state to committed;
+     *      {@code false} if already committed
+     */
+    public boolean tryMarkCommitted() {
+        return committed.compareAndSet(false, true);
+    }
+
+    /**
+     * Releases any buffered response content that was not committed.
+     * Must be called only after request processing on the worker thread has finished.
+     */
+    public void releaseBuffer() {
+        ByteBuf buf = this.buffer;
+        if (buf != null) {
+            this.buffer = null;
+            this.outputStream = null;
+            this.writer = null;
+            if (buf.refCnt() > 0) {
+                buf.release();
+            }
+        }
     }
 
     @Override
     public void reset() {
-        if (committed) {
+        if (committed.get()) {
             throw new IllegalStateException("Cannot reset response; already committed");
         }
         if (buffer != null) {
@@ -376,11 +405,13 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
     @Override
     public ResponseStream openStream(@Nullable Long timeout) throws IOException {
-        Assert.state(!committed && responseStream == null, "Cannot open stream; response already committed");
+        Assert.state(responseStream == null && !committed.get(), "Cannot open stream; response already committed");
         Assert.state(responseState == ResponseState.NONE,
                 "Cannot open stream after getOutputStream() or getWriter() has been called");
+        if (!committed.compareAndSet(false, true)) {
+            throw new IllegalStateException("Cannot open stream; response already committed");
+        }
 
-        committed = true;
         responseState = ResponseState.STREAM;
 
         HttpResponse response = new DefaultHttpResponse(request.protocolVersion(), status);

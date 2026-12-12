@@ -23,6 +23,7 @@ import com.aspectran.core.component.session.MaxSessionsExceededException;
 import com.aspectran.core.component.translet.TransletRuleRegistry;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.rule.type.MethodType;
+import com.aspectran.core.context.rule.type.ResponseType;
 import com.aspectran.core.service.CoreService;
 import com.aspectran.utils.DurationUtils;
 import com.aspectran.utils.ExceptionUtils;
@@ -46,6 +47,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URLDecoder;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.aspectran.core.component.session.MaxSessionsExceededException.MAX_SESSIONS_EXCEEDED;
 
@@ -116,9 +119,20 @@ public class DefaultServletWebService extends AbstractServletWebService {
 
         ServletWebService.bind(activity, this);
 
-        if (activity.isAsync() && request.isAsyncSupported()) {
+        Long timeout = activity.getTimeout();
+        boolean hasTimeout = (timeout != null && timeout > 0L);
+        // Streaming endpoints manage their own AsyncContext and timeout via openStream()
+        // before the container dispatch returns, so avoid pre-arming a container timer upfront
+        boolean declaredStreaming = (activity.getDeclaredResponse() != null &&
+                activity.getDeclaredResponse().getResponseType() == ResponseType.STREAM);
+        if ((activity.isAsync() || (hasTimeout && !declaredStreaming)) && request.isAsyncSupported()) {
             asyncPerform(activity);
         } else {
+            if (hasTimeout && !declaredStreaming && !request.isAsyncSupported()) {
+                logger.warn("Async is not supported for this servlet request; " +
+                        "ignoring request execution timeout ({} ms) for {}",
+                        timeout, activity.getFullRequestName());
+            }
             perform(activity);
         }
     }
@@ -145,56 +159,124 @@ public class DefaultServletWebService extends AbstractServletWebService {
                 asyncContext.setTimeout(activity.getTimeout());
             }
         }
+
+        final AtomicReference<Thread> workerThreadRef = new AtomicReference<>();
+        final AtomicBoolean responseHandled = new AtomicBoolean(false);
+        final AtomicBoolean completed = new AtomicBoolean(false);
+
         asyncContext.addListener(new AsyncListener() {
             @Override
             public void onComplete(AsyncEvent asyncEvent) {
-                if (logger.isDebugEnabled()) {
-                    logger.debug("Async Completed {}", asyncEvent);
-                }
+                // no-op
             }
 
             @Override
             public void onTimeout(AsyncEvent asyncEvent) {
-                if (activity.isStreaming()) {
+                if (activity.isStreaming() || !responseHandled.compareAndSet(false, true)) {
                     return;
                 }
-                if (!activity.isResponded() && !activity.isExceptionRaised()) {
-                    activity.setRaisedException(new ActivityTerminatedException("Async Timeout " + asyncEvent));
-                } else {
-                    logger.error("Async Timeout {}", asyncEvent);
+                Long timeout = activity.getTimeout();
+                String msg = (timeout != null && timeout > 0L ?
+                        "Request execution timed out after " + timeout + " ms" :
+                        "Async execution timed out");
+                activity.markTimedOut(msg);
+                logger.warn("{}: {}", msg, activity.getFullRequestName());
+                Thread workerThread = workerThreadRef.get();
+                if (workerThread != null) {
+                    workerThread.interrupt();
+                }
+                try {
+                    if (!activity.getResponse().isCommitted()) {
+                        sendError(activity.getResponse(), HttpServletResponse.SC_GATEWAY_TIMEOUT, null);
+                    }
+                } finally {
+                    if (completed.compareAndSet(false, true)) {
+                        completeAsyncContext(asyncEvent.getAsyncContext(), "on timeout");
+                    }
                 }
             }
 
             @Override
             public void onError(AsyncEvent asyncEvent) {
-                logger.error("Async Error {}", asyncEvent);
+                if (activity.isStreaming() || !responseHandled.compareAndSet(false, true)) {
+                    return;
+                }
+                Throwable t = asyncEvent.getThrowable();
+                if (t != null) {
+                    logger.error("Async error occurred while processing request: {}",
+                            activity.getFullRequestName(), t);
+                } else {
+                    logger.error("Async error occurred while processing request: {}",
+                            activity.getFullRequestName());
+                }
+                Thread workerThread = workerThreadRef.get();
+                if (workerThread != null) {
+                    workerThread.interrupt();
+                }
+                try {
+                    if (!activity.getResponse().isCommitted()) {
+                        sendError(activity.getResponse(), HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null);
+                    }
+                } finally {
+                    if (completed.compareAndSet(false, true)) {
+                        completeAsyncContext(asyncEvent.getAsyncContext(), "on error");
+                    }
+                }
             }
 
             @Override
             public void onStartAsync(AsyncEvent asyncEvent) {
-                if (logger.isDebugEnabled()) {
-                    logger.debug("Async Started {}", asyncEvent);
-                }
+                // no-op
             }
         });
         asyncContext.start(() -> {
-            perform(activity);
-            if (!activity.isStreaming()) {
-                asyncContext.complete();
+            workerThreadRef.set(Thread.currentThread());
+            try {
+                perform(activity, responseHandled);
+            } finally {
+                workerThreadRef.set(null);
+                Thread.interrupted();
+                if (!activity.isStreaming()) {
+                    responseHandled.set(true);
+                    if (completed.compareAndSet(false, true)) {
+                        completeAsyncContext(asyncContext, null);
+                    }
+                }
             }
         });
     }
 
+    private void completeAsyncContext(@NonNull AsyncContext asyncContext, @Nullable String context) {
+        try {
+            asyncContext.complete();
+        } catch (IllegalStateException e) {
+            if (logger.isDebugEnabled()) {
+                if (context != null) {
+                    logger.debug("AsyncContext already completed {}", context, e);
+                } else {
+                    logger.debug("AsyncContext already completed", e);
+                }
+            }
+        }
+    }
+
     private void perform(@NonNull ServletWebActivity activity) {
+        perform(activity, null);
+    }
+
+    private void perform(@NonNull ServletWebActivity activity, @Nullable AtomicBoolean responseHandled) {
         ClassLoader origClassLoader = ThreadContextHelper.overrideClassLoader(getServiceClassLoader());
         try {
             activity.perform();
+            if (responseHandled != null && !activity.isStreaming()) {
+                responseHandled.compareAndSet(false, true);
+            }
         } catch (ActivityTerminatedException e) {
             if (logger.isDebugEnabled()) {
                 logger.debug("Activity terminated: {}", e.getMessage());
             }
         } catch (Exception e) {
-            sendError(activity, e);
+            sendError(activity, e, responseHandled);
         } finally {
             ThreadContextHelper.restoreClassLoader(origClassLoader);
         }
@@ -235,6 +317,16 @@ public class DefaultServletWebService extends AbstractServletWebService {
     }
 
     private void sendError(@NonNull ServletWebActivity activity, Exception e) {
+        sendError(activity, e, null);
+    }
+
+    private void sendError(@NonNull ServletWebActivity activity, Exception e, @Nullable AtomicBoolean responseHandled) {
+        if (activity.isTimedOut()) {
+            return;
+        }
+        if (responseHandled != null && !responseHandled.compareAndSet(false, true)) {
+            return;
+        }
         Throwable t;
         if (activity.isExceptionRaised()) {
             t = activity.getRaisedException();

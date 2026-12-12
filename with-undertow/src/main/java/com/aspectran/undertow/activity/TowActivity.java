@@ -41,6 +41,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.io.UnsupportedEncodingException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.aspectran.web.activity.request.WebRequestBodyParser.MAX_REQUEST_SIZE_SETTING_NAME;
 
@@ -62,6 +63,8 @@ public class TowActivity extends CoreActivity {
     private String requestName;
 
     private MethodType requestMethod;
+
+    private final AtomicBoolean responseCommitted = new AtomicBoolean(false);
 
     /**
      * Instantiates a new TowActivity.
@@ -179,6 +182,28 @@ public class TowActivity extends CoreActivity {
             sb.append(requestName);
         }
         return sb.toString();
+    }
+
+    @NonNull
+    public AtomicBoolean getResponseCommitted() {
+        return responseCommitted;
+    }
+
+    /**
+     * Atomically marks the response as committed.
+     * @return {@code true} if this call transitioned the state to committed;
+     *      {@code false} if already committed
+     */
+    public boolean tryMarkResponseCommitted() {
+        return responseCommitted.compareAndSet(false, true);
+    }
+
+    /**
+     * Returns whether the response has been marked as committed.
+     * @return {@code true} if committed; {@code false} otherwise
+     */
+    public boolean isResponseCommitted() {
+        return responseCommitted.get();
     }
 
     /**

@@ -77,6 +77,8 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
 
     private String reservedRedirectLocation;
 
+    private final AtomicBoolean committed;
+
     private TowResponseStream responseStream;
 
     /**
@@ -87,6 +89,7 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
     public TowResponseAdapter(HttpServerExchange exchange, TowActivity activity) {
         super(exchange);
         this.activity = activity;
+        this.committed = (activity != null ? activity.getResponseCommitted() : new AtomicBoolean(false));
     }
 
     @Override
@@ -246,7 +249,7 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public void commit() throws IOException {
-        if (responseStream != null) {
+        if (responseStream != null || !committed.compareAndSet(false, true)) {
             return;
         }
         if (reservedRedirectLocation != null) {
@@ -277,7 +280,7 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public void reset() {
-        Assert.state(responseStream == null, "Cannot reset response; streaming already started");
+        Assert.state(responseStream == null && !committed.get(), "Cannot reset response; already committed");
         if (responseState == ResponseState.WRITER) {
             writer = null;
         }
@@ -355,9 +358,12 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
 
     @Override
     public ResponseStream openStream(@Nullable Long timeout) throws IOException {
-        Assert.state(responseStream == null, "Streaming response already opened");
+        Assert.state(responseStream == null && !committed.get(), "Streaming response already opened");
         Assert.state(responseState == ResponseState.NONE,
                 "Cannot open stream after getOutputStream() or getWriter() has been called");
+        if (!committed.compareAndSet(false, true)) {
+            throw new IllegalStateException("Cannot open stream; response already committed");
+        }
 
         HttpServerExchange exchange = getHttpServerExchange();
         responseState = ResponseState.STREAM;

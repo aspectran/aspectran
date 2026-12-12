@@ -106,6 +106,29 @@ class StreamingResponseTest {
         assertNotNull(adapter.stream.error.get());
     }
 
+    @Test
+    void testStreamTimeoutFallsBackToTransletRuleTimeout(@NonNull ActivityContext context) throws Exception {
+        StreamingTestAdapter adapter = new StreamingTestAdapter();
+        TestCoreActivity activity = new TestCoreActivity(context, adapter);
+        activity.prepare("/stream/timeout-fallback");
+        assertTrue(activity.isAsync());
+        assertEquals(1234L, activity.getTimeout());
+        activity.perform();
+
+        assertEquals(1234L, adapter.openedTimeout);
+    }
+
+    @Test
+    void testResponderTimeoutOverridesTransletRuleTimeout(@NonNull ActivityContext context) throws Exception {
+        StreamingTestAdapter adapter = new StreamingTestAdapter();
+        TestCoreActivity activity = new TestCoreActivity(context, adapter);
+        activity.prepare("/stream/timeout-override");
+        assertEquals(1234L, activity.getTimeout());
+        activity.perform();
+
+        assertEquals(500L, adapter.openedTimeout);
+    }
+
     private static class TestCoreActivity extends CoreActivity {
         TestCoreActivity(ActivityContext context, ResponseAdapter responseAdapter) {
             super(context);
@@ -116,6 +139,7 @@ class StreamingResponseTest {
     private static class StreamingTestAdapter extends DefaultResponseAdapter {
         final AtomicBoolean committed = new AtomicBoolean(false);
         TestResponseStream stream;
+        Long openedTimeout;
 
         StreamingTestAdapter() {
             super(null);
@@ -128,6 +152,7 @@ class StreamingResponseTest {
 
         @Override
         public ResponseStream openStream(@Nullable Long timeout) {
+            this.openedTimeout = timeout;
             this.stream = new TestResponseStream();
             return this.stream;
         }
@@ -244,6 +269,29 @@ class StreamingResponseTest {
                 @Override
                 public void initialize(ResponseStream stream) throws IOException {
                     throw new IOException("init failed");
+                }
+            };
+        }
+
+        @RequestToGet(value = "/stream/timeout-fallback", async = true, timeout = 1234L)
+        public StreamingResponder timeoutFallback() {
+            return ok();
+        }
+
+        @RequestToGet(value = "/stream/timeout-override", timeout = 1234L)
+        public StreamingResponder timeoutOverride() {
+            return new StreamingResponder() {
+                @Override
+                public Long getTimeout() {
+                    return 500L;
+                }
+
+                @Override
+                public void prepare(ResponseAdapter responseAdapter) {
+                }
+
+                @Override
+                public void initialize(ResponseStream stream) {
                 }
             };
         }

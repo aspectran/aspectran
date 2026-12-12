@@ -34,13 +34,19 @@ import com.aspectran.web.support.http.HttpStatus;
 import com.aspectran.web.support.util.WebUtils;
 import io.undertow.server.HttpServerExchange;
 import io.undertow.util.Headers;
+import io.undertow.util.SameThreadExecutor;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xnio.IoUtils;
+import org.xnio.XnioExecutor;
 
 import java.io.IOException;
 import java.net.URLDecoder;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.aspectran.core.component.session.MaxSessionsExceededException.MAX_SESSIONS_EXCEEDED;
 
@@ -111,7 +117,12 @@ public class DefaultTowService extends AbstractTowService {
             sendError(activity, e);
             return false;
         }
-        perform(activity);
+        Long timeout = activity.getTimeout();
+        if (timeout != null && timeout > 0L) {
+            exchange.dispatch(SameThreadExecutor.INSTANCE, () -> performWithTimeout(activity, timeout));
+        } else {
+            perform(activity);
+        }
         return true;
     }
 
@@ -131,6 +142,87 @@ public class DefaultTowService extends AbstractTowService {
             sendError(activity, e);
         } finally {
             ThreadContextHelper.restoreClassLoader(origClassLoader);
+        }
+    }
+
+    private void performWithTimeout(@NonNull TowActivity activity, long timeout) {
+        HttpServerExchange exchange = activity.getExchange();
+        Thread workerThread = (!exchange.isInIoThread() ? Thread.currentThread() : null);
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        XnioExecutor.Key timeoutKey = exchange.getIoThread().executeAfter(
+                () -> handleExecutionTimeout(activity, workerThread, timedOut),
+                timeout,
+                TimeUnit.MILLISECONDS);
+
+        ClassLoader origClassLoader = ThreadContextHelper.overrideClassLoader(getServiceClassLoader());
+        try {
+            activity.perform();
+        } catch (ActivityTerminatedException e) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("Activity terminated: {}", e.getMessage());
+            }
+        } catch (Exception e) {
+            if (!timedOut.get()) {
+                sendError(activity, e);
+            } else if (logger.isDebugEnabled()) {
+                logger.debug("Timed-out activity finished with exception: {}", activity.getFullRequestName(), e);
+            }
+        } finally {
+            timeoutKey.remove();
+            if (timedOut.get()) {
+                // Clear any interrupt flag left by handleExecutionTimeout() before returning the thread to the pool
+                Thread.interrupted();
+            }
+            if (!activity.isStreaming() && !timedOut.get()) {
+                endExchangeSafely(exchange);
+            }
+            ThreadContextHelper.restoreClassLoader(origClassLoader);
+        }
+    }
+
+    private void handleExecutionTimeout(
+            @NonNull TowActivity activity,
+            @Nullable Thread workerThread,
+            @NonNull AtomicBoolean timedOut) {
+        if (activity.isStreaming() || !activity.tryMarkResponseCommitted()) {
+            return;
+        }
+        timedOut.set(true);
+        activity.markTimedOut("Request execution timed out after " + activity.getTimeout() + " ms");
+        logger.warn("Request execution timed out after {} ms: {}",
+                activity.getTimeout(), activity.getFullRequestName());
+        if (workerThread != null) {
+            workerThread.interrupt();
+        }
+
+        HttpServerExchange exchange = activity.getExchange();
+        if (!exchange.isResponseStarted()) {
+            sendError(exchange, HttpStatus.GATEWAY_TIMEOUT, null);
+        } else {
+            IoUtils.safeClose(exchange.getConnection());
+        }
+        finishExchangeFromTimeout(exchange);
+    }
+
+    private void finishExchangeFromTimeout(@NonNull HttpServerExchange exchange) {
+        if (exchange.isBlocking() && exchange.isInIoThread()) {
+            try {
+                exchange.getConnection().getWorker().execute(() -> endExchangeSafely(exchange));
+            } catch (RejectedExecutionException ignored) {
+                IoUtils.safeClose(exchange.getConnection());
+            }
+        } else {
+            endExchangeSafely(exchange);
+        }
+    }
+
+    private void endExchangeSafely(@NonNull HttpServerExchange exchange) {
+        try {
+            if (!exchange.isComplete()) {
+                exchange.endExchange();
+            }
+        } catch (Throwable ignored) {
+            IoUtils.safeClose(exchange.getConnection());
         }
     }
 
@@ -180,7 +272,7 @@ public class DefaultTowService extends AbstractTowService {
         }
         Throwable cause = ExceptionUtils.getRootCause(t);
         logger.error("Error occurred while processing request: {}", activity.getFullRequestName(), t);
-        if (!activity.isStreaming() && !activity.getExchange().isComplete()) {
+        if (!activity.isStreaming() && activity.tryMarkResponseCommitted() && !activity.getExchange().isComplete()) {
             if (cause instanceof RequestMethodNotAllowedException) {
                 sendError(activity.getExchange(), HttpStatus.METHOD_NOT_ALLOWED, null);
             } else if (cause instanceof SizeLimitExceededException) {

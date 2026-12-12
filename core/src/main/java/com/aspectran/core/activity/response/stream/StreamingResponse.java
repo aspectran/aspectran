@@ -90,7 +90,11 @@ public class StreamingResponse implements Response {
 
         try {
             target.prepare(responseAdapter);
-            ResponseStream stream = responseAdapter.openStream(target.getTimeout());
+            Long timeout = target.getTimeout();
+            if (timeout == null) {
+                timeout = activity.getTimeout();
+            }
+            ResponseStream stream = responseAdapter.openStream(timeout);
             target.initialize(stream);
         } catch (Exception e) {
             target.onInitError(e);

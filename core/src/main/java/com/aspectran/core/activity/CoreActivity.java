@@ -58,6 +58,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Objects;
 
 import static com.aspectran.core.context.rule.RequestRule.CHARACTER_ENCODING_SETTING_NAME;
 import static com.aspectran.core.context.rule.RequestRule.LOCALE_CHANGE_INTERCEPTOR_SETTING_NAME;
@@ -97,6 +98,10 @@ public class CoreActivity extends AdviceActivity {
     private boolean forwarding;
 
     private boolean responded;
+
+    private boolean async;
+
+    private Long timeout;
 
     /**
      * Instantiates a new CoreActivity.
@@ -228,6 +233,11 @@ public class CoreActivity extends AdviceActivity {
                 throw new RequestMethodNotAllowedException(allowedMethod);
             }
 
+            if (!forwarding) {
+                this.async = transletRule.isAsync();
+                this.timeout = transletRule.getTimeout();
+            }
+
             prepareAdviceRules(transletRule, transletRule.getName());
         } catch (Exception e) {
             throw new ActivityPrepareException("Failed to prepare activity for translet " + transletRule, e);
@@ -339,16 +349,23 @@ public class CoreActivity extends AdviceActivity {
                     parseRequest();
                 }
 
+                checkTimedOut();
+
                 // Runs 'before' advice for the initial translet as well as during forwarding
                 // for the target translet (already executed advice is automatically skipped)
                 executeBeforeAdvices();
+
+                checkTimedOut();
 
                 if (translet != null) {
                     if (!isResponseReserved()) {
                         produce();
                     }
 
+                    checkTimedOut();
+
                     ForwardRule forwardRule = response();
+                    checkTimedOut();
                     if (forwardRule != null) {
                         if (forwarding) {
                             forward(forwardRule);
@@ -361,14 +378,20 @@ public class CoreActivity extends AdviceActivity {
                 }
 
                 if (!forwarding && !isExceptionRaised()) {
+                    checkTimedOut();
                     if (instantAction != null) {
                         result = instantAction.execute();
+                        checkTimedOut();
                     }
 
                     executeAfterAdvices();
                 }
             } catch (Exception e) {
-                setRaisedException(e);
+                if (isTimedOut()) {
+                    setTimeoutRaisedException();
+                } else {
+                    setRaisedException(e);
+                }
             } finally {
                 if (!forwarding) {
                     try {
@@ -475,6 +498,12 @@ public class CoreActivity extends AdviceActivity {
         return null;
     }
 
+    private void checkTimedOut() throws ActivityTimeoutException {
+        if (isTimedOut()) {
+            throw Objects.requireNonNull(getTimeoutException());
+        }
+    }
+
     /**
      * Forwards the current activity to another translet.
      * <p>This method resets the response state and recursively calls {@link #perform()} for the
@@ -508,7 +537,7 @@ public class CoreActivity extends AdviceActivity {
                 }
                 getRequestAdapter().cleanupFileParameters();
             }
-            if (getResponseAdapter() != null && !isExceptionRaised() && !getResponseAdapter().isStreaming()) {
+            if (getResponseAdapter() != null && !isExceptionRaised() && !isTimedOut() && !getResponseAdapter().isStreaming()) {
                 getResponseAdapter().commit();
             }
         } catch (Exception e) {
@@ -540,6 +569,9 @@ public class CoreActivity extends AdviceActivity {
             }
             clearRaisedException();
             return;
+        }
+        if (isTimedOut()) {
+            throw Objects.requireNonNull(getTimeoutException());
         }
         try {
             if (translet != null) {
@@ -772,6 +804,17 @@ public class CoreActivity extends AdviceActivity {
     //-------------------------------------------------------------------------------------
     // Other Methods
     //-------------------------------------------------------------------------------------
+
+    @Override
+    public boolean isAsync() {
+        return async;
+    }
+
+    @Override
+    @Nullable
+    public Long getTimeout() {
+        return timeout;
+    }
 
     @Override
     @NonNull
