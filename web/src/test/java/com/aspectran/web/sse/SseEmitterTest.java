@@ -17,6 +17,7 @@ package com.aspectran.web.sse;
 
 import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.adapter.DefaultResponseAdapter;
+import com.aspectran.utils.StringifyContext;
 import com.aspectran.web.support.http.HttpHeaders;
 import com.aspectran.web.support.http.MediaType;
 import org.junit.jupiter.api.Test;
@@ -270,6 +271,36 @@ class SseEmitterTest {
 
         String expected = "id:10\nevent:batch\ndata:payload\n\n";
         assertEquals(expected + expected, stream.content());
+    }
+
+    @Test
+    void testStringifyContextWithEventBuildersAndSendConsumer() throws IOException {
+        StringifyContext stringifyContext = new StringifyContext();
+        stringifyContext.setNullWritable(false);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("name", "aspectran");
+        payload.put("optional", null);
+
+        byte[] staticFrame = SseEmitter.event(stringifyContext)
+                .name("static")
+                .data(payload)
+                .build();
+        assertEquals("event:static\ndata:{\"name\":\"aspectran\"}\n\n",
+                new String(staticFrame, StandardCharsets.UTF_8));
+
+        SseEmitter emitter = new SseEmitter();
+        emitter.setStringifyContext(stringifyContext);
+        InMemoryResponseStream stream = new InMemoryResponseStream();
+        emitter.initialize(stream);
+
+        emitter.send(event -> event.id("1").name("custom").data(payload));
+        emitter.send(emitter.createEventBuilder().name("builder").data(payload));
+
+        assertEquals(
+                "id:1\nevent:custom\ndata:{\"name\":\"aspectran\"}\n\n" +
+                "event:builder\ndata:{\"name\":\"aspectran\"}\n\n",
+                stream.content());
     }
 
     private static class RecordingResponseAdapter extends DefaultResponseAdapter {

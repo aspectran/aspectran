@@ -17,7 +17,6 @@ package com.aspectran.web.service;
 
 import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.service.CoreService;
-import com.aspectran.web.sse.SseEmitterRegistry;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Set;

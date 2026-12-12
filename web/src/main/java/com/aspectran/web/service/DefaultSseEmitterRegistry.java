@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.aspectran.web.sse;
+package com.aspectran.web.service;
 
 import com.aspectran.core.context.config.WebSseConfig;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.utils.lifecycle.AbstractLifeCycle;
 import com.aspectran.utils.thread.CustomizableThreadFactory;
-import com.aspectran.web.service.WebService;
+import com.aspectran.web.sse.SseEmitter;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -46,8 +46,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Framework-managed registry for tracking active {@link SseEmitter} instances
- * within a {@link WebService} context, providing shared-scheduler heartbeat
+ * Default {@link SseEmitterRegistry} implementation for tracking active {@link SseEmitter}
+ * instances within a {@link WebService} context, providing shared-scheduler heartbeat
  * delivery, capacity enforcement, and graceful shutdown draining.
  *
  * <p>Instances are created and lifecycle-managed exclusively by the owning
@@ -55,9 +55,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Created: 2026-12-12</p>
  */
-public class SseEmitterRegistry extends AbstractLifeCycle {
+public class DefaultSseEmitterRegistry extends AbstractLifeCycle implements SseEmitterRegistry {
 
-    private static final Logger logger = LoggerFactory.getLogger(SseEmitterRegistry.class);
+    private static final Logger logger = LoggerFactory.getLogger(DefaultSseEmitterRegistry.class);
 
     /** Default heartbeat interval in milliseconds (15 seconds). */
     public static final long DEFAULT_HEARTBEAT_INTERVAL_MILLIS = 15_000L;
@@ -99,35 +99,22 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
     private volatile ScheduledFuture<?> scheduledFuture;
 
     /**
-     * Policy applied when {@link #setMaxEmitters(int)} is exceeded.
+     * Creates a standalone {@code DefaultSseEmitterRegistry} for internal/unit-test usage.
      */
-    public enum OverflowPolicy {
-        /** Reject the new registration with an {@link IllegalStateException}. */
-        REJECT,
-        /** Complete and evict the oldest registered emitter to make room for the new one. */
-        CLOSE_OLDEST
-    }
-
-    /**
-     * Creates a standalone {@code SseEmitterRegistry} for internal/unit-test usage.
-     */
-    SseEmitterRegistry() {
+    DefaultSseEmitterRegistry() {
         this.webService = null;
     }
 
     /**
-     * Creates a {@code SseEmitterRegistry} bound to the given {@link WebService}.
+     * Creates a {@code DefaultSseEmitterRegistry} bound to the given {@link WebService}.
      * @param webService the owning web service (must not be {@code null})
      */
-    public SseEmitterRegistry(@NonNull WebService webService) {
+    DefaultSseEmitterRegistry(@NonNull WebService webService) {
         Assert.notNull(webService, "webService must not be null");
         this.webService = webService;
     }
 
-    /**
-     * Returns the {@link WebService} associated with this registry, if any.
-     * @return the owning web service, or {@code null}
-     */
+    @Override
     @Nullable
     public WebService getWebService() {
         return webService;
@@ -168,10 +155,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         }
     }
 
-    /**
-     * Returns whether automatic emitter tracking and heartbeat delivery are enabled.
-     * @return {@code true} if enabled
-     */
+    @Override
     public boolean isEnabled() {
         return enabled;
     }
@@ -184,10 +168,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         this.enabled = enabled;
     }
 
-    /**
-     * Returns the heartbeat interval in milliseconds.
-     * @return the heartbeat interval in milliseconds (0 or negative means disabled)
-     */
+    @Override
     public long getHeartbeatIntervalMillis() {
         return heartbeatIntervalMillis;
     }
@@ -219,18 +200,12 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         this.heartbeatFrame = SseEmitter.event().comment(text).build();
     }
 
-    /**
-     * Returns the pre-encoded heartbeat frame bytes.
-     * @return a copy of the heartbeat frame bytes
-     */
+    @Override
     public byte @NonNull [] getHeartbeatFrame() {
         return heartbeatFrame.clone();
     }
 
-    /**
-     * Returns the configured default emitter timeout in milliseconds, if any.
-     * @return the default timeout in milliseconds, or {@code null}
-     */
+    @Override
     @Nullable
     public Long getDefaultTimeout() {
         return defaultTimeout;
@@ -244,10 +219,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         this.defaultTimeout = defaultTimeout;
     }
 
-    /**
-     * Returns the global maximum number of emitters allowed (0 or negative for unlimited).
-     * @return the maximum number of emitters
-     */
+    @Override
     public int getMaxEmitters() {
         return maxEmitters;
     }
@@ -260,10 +232,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         this.maxEmitters = maxEmitters;
     }
 
-    /**
-     * Returns the overflow policy applied when {@link #getMaxEmitters()} is exceeded.
-     * @return the overflow policy
-     */
+    @Override
     @NonNull
     public OverflowPolicy getOverflowPolicy() {
         return overflowPolicy;
@@ -278,11 +247,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         this.overflowPolicy = overflowPolicy;
     }
 
-    /**
-     * Returns whether heartbeat writes are dispatched asynchronously to avoid blocking
-     * the shared heartbeat scheduler thread on slow clients.
-     * @return {@code true} if asynchronous heartbeat dispatch is enabled
-     */
+    @Override
     public boolean isAsyncHeartbeat() {
         return asyncHeartbeat;
     }
@@ -314,12 +279,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         this.externalScheduler = scheduledExecutor;
     }
 
-    /**
-     * Checks whether a new emitter can be accepted under the current capacity policy
-     * before response headers are committed.
-     * @throws IllegalStateException if the registry is not started or the capacity
-     *      limit is reached under {@link OverflowPolicy#REJECT}
-     */
+    @Override
     public void checkCapacity() {
         if (!enabled) {
             return;
@@ -335,12 +295,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         }
     }
 
-    /**
-     * Registers an {@link SseEmitter} with this registry so that it receives
-     * periodic heartbeats (when enabled) and is completed on service shutdown.
-     * @param emitter the emitter to register
-     * @return the registered emitter
-     */
+    @Override
     @NonNull
     public SseEmitter register(@NonNull SseEmitter emitter) {
         Assert.notNull(emitter, "emitter must not be null");
@@ -387,11 +342,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         return emitter;
     }
 
-    /**
-     * Unregisters the given {@link SseEmitter} from this registry without completing it.
-     * @param emitter the emitter to unregister
-     * @return {@code true} if the emitter was present and removed; {@code false} otherwise
-     */
+    @Override
     public boolean unregister(@Nullable SseEmitter emitter) {
         if (emitter == null) {
             return false;
@@ -406,18 +357,12 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         }
     }
 
-    /**
-     * Returns the total number of currently registered emitters.
-     * @return the number of active registered emitters
-     */
+    @Override
     public int size() {
         return entries.size();
     }
 
-    /**
-     * Returns an unmodifiable snapshot of all currently registered emitters.
-     * @return a snapshot collection of registered emitters
-     */
+    @Override
     @NonNull
     public Collection<SseEmitter> getEmitters() {
         return List.copyOf(entries.keySet());

@@ -24,7 +24,6 @@ import com.aspectran.core.service.CoreService;
 import com.aspectran.core.service.DefaultCoreService;
 import com.aspectran.core.service.RequestAcceptor;
 import com.aspectran.utils.Assert;
-import com.aspectran.web.sse.SseEmitterRegistry;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,7 +47,7 @@ public abstract class AbstractWebService extends DefaultCoreService implements W
 
     private static final Logger logger = LoggerFactory.getLogger(AbstractWebService.class);
 
-    private final SseEmitterRegistry sseEmitterRegistry;
+    private final DefaultSseEmitterRegistry sseEmitterRegistry;
 
     private final Set<ResponseStream> activeStreams = ConcurrentHashMap.newKeySet();
 
@@ -78,7 +77,7 @@ public abstract class AbstractWebService extends DefaultCoreService implements W
      */
     protected AbstractWebService(CoreService parentService, boolean derived) {
         super(parentService, derived);
-        this.sseEmitterRegistry = new SseEmitterRegistry(this);
+        this.sseEmitterRegistry = new DefaultSseEmitterRegistry(this);
     }
 
     /**
@@ -187,7 +186,7 @@ public abstract class AbstractWebService extends DefaultCoreService implements W
         sseEmitterRegistry.start();
     }
 
-    private void stopRegistrySafely(@NonNull SseEmitterRegistry registry) {
+    private void stopRegistrySafely(@NonNull DefaultSseEmitterRegistry registry) {
         if (registry.isStoppable()) {
             try {
                 registry.stop();

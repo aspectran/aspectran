@@ -238,7 +238,7 @@ public class SseEmitter implements StreamingResponder {
      */
     public void send(@NonNull Object object, @Nullable MediaType mediaType) throws IOException {
         Assert.notNull(object, "object must not be null");
-        send(eventBuilder().data(object, mediaType));
+        send(createEventBuilder().data(object, mediaType));
     }
 
     /**
@@ -248,6 +248,19 @@ public class SseEmitter implements StreamingResponder {
      */
     public void send(@NonNull SseEventBuilder builder) throws IOException {
         Assert.notNull(builder, "builder must not be null");
+        send(builder.build());
+    }
+
+    /**
+     * Sends an SSE event populated by the given customizer using a builder
+     * bound to this emitter's {@link StringifyContext}.
+     * @param eventConsumer customizer that populates the {@link SseEventBuilder}
+     * @throws IOException if writing or flushing fails
+     */
+    public void send(@NonNull Consumer<SseEventBuilder> eventConsumer) throws IOException {
+        Assert.notNull(eventConsumer, "eventConsumer must not be null");
+        SseEventBuilder builder = createEventBuilder();
+        eventConsumer.accept(builder);
         send(builder.build());
     }
 
@@ -507,6 +520,16 @@ public class SseEmitter implements StreamingResponder {
         }
     }
 
+    /**
+     * Creates a new {@link SseEventBuilder} bound to this emitter's
+     * {@link StringifyContext} configuration, if any.
+     * @return a new event builder
+     */
+    @NonNull
+    public SseEventBuilder createEventBuilder() {
+        return new DefaultSseEventBuilder(stringifyContext);
+    }
+
     @Override
     public String toString() {
         return "SseEmitter [timeout=" + timeout + "]";
@@ -518,16 +541,17 @@ public class SseEmitter implements StreamingResponder {
      */
     @NonNull
     public static SseEventBuilder event() {
-        return new DefaultSseEventBuilder();
+        return event(null);
     }
 
     /**
-     * Returns a new {@link SseEventBuilder} bound to this emitter's
-     * {@link StringifyContext} configuration.
+     * Returns a new {@link SseEventBuilder} configured with the given
+     * {@link StringifyContext}.
+     * @param stringifyContext the stringify context for JSON serialization, or {@code null}
      * @return a new event builder
      */
     @NonNull
-    public SseEventBuilder eventBuilder() {
+    public static SseEventBuilder event(@Nullable StringifyContext stringifyContext) {
         return new DefaultSseEventBuilder(stringifyContext);
     }
 

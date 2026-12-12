@@ -13,12 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.aspectran.web.sse;
+package com.aspectran.web.service;
 
 import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.context.config.WebConfig;
 import com.aspectran.core.context.config.WebSseConfig;
 import com.aspectran.utils.apon.AponReader;
+import com.aspectran.web.sse.SseEmitter;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -39,13 +40,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unit tests for {@link SseEmitterRegistry} and {@link WebSseConfig}.
+ * Unit tests for {@link DefaultSseEmitterRegistry} and {@link WebSseConfig}.
  */
-class SseEmitterRegistryTest {
+class DefaultSseEmitterRegistryTest {
 
     @Test
     void testRegisterTrackAndAutoUnregister() throws Exception {
-        try (SseEmitterRegistry registry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry registry = new DefaultSseEmitterRegistry()) {
             registry.setHeartbeatIntervalMillis(0L);
             registry.start();
 
@@ -93,7 +94,7 @@ class SseEmitterRegistryTest {
 
     @Test
     void testCapacityLimitsAndOverflowPolicies() throws Exception {
-        try (SseEmitterRegistry rejectRegistry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry rejectRegistry = new DefaultSseEmitterRegistry()) {
             rejectRegistry.setHeartbeatIntervalMillis(0L);
             rejectRegistry.setMaxEmitters(2);
             rejectRegistry.setOverflowPolicy(SseEmitterRegistry.OverflowPolicy.REJECT);
@@ -115,7 +116,7 @@ class SseEmitterRegistryTest {
             assertThrows(IllegalStateException.class, () -> rejectRegistry.register(e3));
         }
 
-        try (SseEmitterRegistry evictRegistry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry evictRegistry = new DefaultSseEmitterRegistry()) {
             evictRegistry.setHeartbeatIntervalMillis(0L);
             evictRegistry.setMaxEmitters(2);
             evictRegistry.setOverflowPolicy(SseEmitterRegistry.OverflowPolicy.CLOSE_OLDEST);
@@ -142,7 +143,7 @@ class SseEmitterRegistryTest {
 
     @Test
     void testHeartbeatSentToIdleEmittersOnlyAndFailedEmittersRemoved() throws Exception {
-        try (SseEmitterRegistry registry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry registry = new DefaultSseEmitterRegistry()) {
             registry.setHeartbeatInterval(Duration.ofMillis(220));
             registry.setHeartbeatComment("keepalive");
             registry.start();
@@ -192,7 +193,7 @@ class SseEmitterRegistryTest {
 
     @Test
     void testSlowClientDoesNotBlockOtherHeartbeatsWhenAsyncEnabled() throws Exception {
-        try (SseEmitterRegistry registry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry registry = new DefaultSseEmitterRegistry()) {
             registry.setHeartbeatInterval(Duration.ofMillis(200));
             registry.setAsyncHeartbeat(true);
             registry.start();
@@ -253,7 +254,7 @@ class SseEmitterRegistryTest {
         assertEquals("CLOSE_OLDEST", sseConfig.getOverflowPolicy());
         assertTrue(sseConfig.isAsyncHeartbeat());
 
-        try (SseEmitterRegistry registry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry registry = new DefaultSseEmitterRegistry()) {
             registry.configure(sseConfig);
             assertTrue(registry.isEnabled());
             assertEquals(5000L, registry.getHeartbeatIntervalMillis());
@@ -267,7 +268,7 @@ class SseEmitterRegistryTest {
 
     @Test
     void testStopIdempotentRestartableAndCompletesAllEmitters() throws Exception {
-        SseEmitterRegistry registry = new SseEmitterRegistry();
+        DefaultSseEmitterRegistry registry = new DefaultSseEmitterRegistry();
         registry.setHeartbeatInterval(Duration.ofMillis(200));
         registry.start();
         assertTrue(registry.isStarted());
@@ -308,7 +309,7 @@ class SseEmitterRegistryTest {
 
     @Test
     void testDisabledRegistryDoesNotRegisterOrEnforceCapacity() throws Exception {
-        try (SseEmitterRegistry registry = new SseEmitterRegistry()) {
+        try (DefaultSseEmitterRegistry registry = new DefaultSseEmitterRegistry()) {
             registry.setEnabled(false);
             registry.setMaxEmitters(1);
             registry.start();
