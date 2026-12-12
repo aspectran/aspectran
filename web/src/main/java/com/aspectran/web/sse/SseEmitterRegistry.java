@@ -444,7 +444,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
                 }
                 scheduler = internalScheduler;
             }
-            long checkIntervalMillis = Math.max(100L, Math.min(heartbeatIntervalMillis / 2L, 5000L));
+            long checkIntervalMillis = Math.clamp(heartbeatIntervalMillis / 2L, 100L, 5000L);
             scheduledFuture = scheduler.scheduleWithFixedDelay(
                     this::runHeartbeatTick,
                     checkIntervalMillis,
@@ -453,6 +453,7 @@ public class SseEmitterRegistry extends AbstractLifeCycle {
         }
     }
 
+    @NonNull
     private String buildThreadNamePrefix() {
         String contextName = (webService != null ? webService.getContextName() : null);
         if (StringUtils.hasText(contextName)) {

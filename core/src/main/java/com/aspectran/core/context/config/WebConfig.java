@@ -39,11 +39,11 @@ public class WebConfig extends DefaultParameters {
     /** Whether to honor proxy address forwarding headers (X-Forwarded-*). */
     private static final ParameterKey proxyAddressForwarding;
 
-    /** The configuration for acceptable request patterns. */
-    private static final ParameterKey acceptable;
-
     /** The configuration for Server-Sent Events (SSE). */
     private static final ParameterKey sse;
+
+    /** The configuration for acceptable request patterns. */
+    private static final ParameterKey acceptable;
 
     private static final ParameterKey[] parameterKeys;
 
@@ -53,8 +53,8 @@ public class WebConfig extends DefaultParameters {
         trailingSlashRedirect = new ParameterKey("trailingSlashRedirect", ValueType.BOOLEAN);
         legacyHeadHandling = new ParameterKey("legacyHeadHandling", ValueType.BOOLEAN);
         proxyAddressForwarding = new ParameterKey("proxyAddressForwarding", ValueType.BOOLEAN);
-        acceptable = new ParameterKey("acceptable", AcceptableConfig.class);
         sse = new ParameterKey("sse", WebSseConfig.class);
+        acceptable = new ParameterKey("acceptable", AcceptableConfig.class);
 
         parameterKeys = new ParameterKey[] {
                 uriDecoding,
@@ -62,8 +62,8 @@ public class WebConfig extends DefaultParameters {
                 trailingSlashRedirect,
                 legacyHeadHandling,
                 proxyAddressForwarding,
-                acceptable,
-                sse
+                sse,
+                acceptable
         };
     }
 
@@ -189,23 +189,6 @@ public class WebConfig extends DefaultParameters {
     }
 
     /**
-     * Returns the configuration for acceptable request patterns.
-     * @return the {@code AcceptableConfig} instance
-     */
-    public AcceptableConfig getAcceptableConfig() {
-        return getParameters(acceptable);
-    }
-
-    /**
-     * Returns the existing configuration for acceptable request patterns
-     * or creates a new one if it does not exist.
-     * @return a non-null {@code AcceptableConfig} instance
-     */
-    public AcceptableConfig touchAcceptableConfig() {
-        return touchParameters(acceptable);
-    }
-
-    /**
      * Returns whether the Server-Sent Events (SSE) configuration is present.
      * @return {@code true} if the SSE configuration is present; {@code false} otherwise
      */
@@ -228,6 +211,23 @@ public class WebConfig extends DefaultParameters {
      */
     public WebSseConfig touchSseConfig() {
         return touchParameters(sse);
+    }
+
+    /**
+     * Returns the configuration for acceptable request patterns.
+     * @return the {@code AcceptableConfig} instance
+     */
+    public AcceptableConfig getAcceptableConfig() {
+        return getParameters(acceptable);
+    }
+
+    /**
+     * Returns the existing configuration for acceptable request patterns
+     * or creates a new one if it does not exist.
+     * @return a non-null {@code AcceptableConfig} instance
+     */
+    public AcceptableConfig touchAcceptableConfig() {
+        return touchParameters(acceptable);
     }
 
 }
