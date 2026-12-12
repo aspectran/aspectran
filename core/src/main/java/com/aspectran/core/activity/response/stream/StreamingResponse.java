@@ -20,6 +20,7 @@ import com.aspectran.core.activity.response.Response;
 import com.aspectran.core.activity.response.ResponseException;
 import com.aspectran.core.adapter.ResponseAdapter;
 import com.aspectran.core.context.rule.type.ResponseType;
+import com.aspectran.utils.ToStringBuilder;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -75,7 +76,7 @@ public class StreamingResponse implements Response {
         }
 
         if (logger.isDebugEnabled()) {
-            logger.debug("Response {}", target);
+            logger.debug("Response {}", toString(target));
         }
 
         ResponseAdapter responseAdapter = activity.getResponseAdapter();
@@ -114,7 +115,18 @@ public class StreamingResponse implements Response {
 
     @Override
     public String toString() {
-        return (responder != null ? "StreamingResponse [" + responder + "]" : "StreamingResponse");
+        return toString(null);
+    }
+
+    public String toString(@Nullable StreamingResponder responder) {
+        ToStringBuilder tsb = new ToStringBuilder();
+        tsb.appendForce("type", RESPONSE_TYPE);
+        StreamingResponder actualResponder = (responder != null ? responder : this.responder);
+        if (actualResponder != null) {
+            tsb.append("responder", actualResponder.getClass().getName());
+            tsb.append("timeout", actualResponder.getTimeout());
+        }
+        return tsb.toString();
     }
 
 }

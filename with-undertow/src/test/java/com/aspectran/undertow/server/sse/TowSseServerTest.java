@@ -18,8 +18,10 @@ package com.aspectran.undertow.server.sse;
 import com.aspectran.core.component.bean.annotation.Bean;
 import com.aspectran.core.component.bean.annotation.Component;
 import com.aspectran.core.component.bean.annotation.RequestToGet;
+import com.aspectran.core.component.bean.annotation.RequestToPost;
 import com.aspectran.core.component.bean.aware.ActivityContextAware;
 import com.aspectran.core.context.ActivityContext;
+import com.aspectran.core.activity.Translet;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.WebConfig;
 import com.aspectran.embed.service.EmbeddedAspectran;
@@ -48,8 +50,11 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -169,14 +174,161 @@ class TowSseServerTest {
         assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    void testDelayedFirstSendFlushesHeadersImmediately() throws Exception {
+        SseController.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/delayed"))
+                .GET()
+                .build();
+
+        // Headers must arrive immediately even before any event is sent
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+        String contentType = response.headers().firstValue("Content-Type").orElse("");
+        assertTrue(contentType.startsWith("text/event-stream"));
+
+        SseController.proceedLatch.countDown();
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals("event:delayed", reader.readLine());
+            assertEquals("data:first", reader.readLine());
+            assertEquals("", reader.readLine());
+            assertNull(reader.readLine());
+        }
+
+        assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testBurstStreamingDrainsCompletelyBeforeCompletion() throws Exception {
+        SseController.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/burst"))
+                .GET()
+                .build();
+
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        int received = 0;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("id:")) {
+                    assertEquals("id:" + received, line);
+                    String dataLine = reader.readLine();
+                    assertNotNull(dataLine);
+                    assertTrue(dataLine.startsWith("data:chunk-" + received + "-"));
+                    assertEquals("", reader.readLine());
+                    received++;
+                }
+            }
+        }
+
+        assertEquals(SseController.BURST_COUNT, received);
+        assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testPostStreamingWithRequestBody() throws Exception {
+        SseController.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/post"))
+                .header("Content-Type", "text/plain; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofString("hello-undertow"))
+                .build();
+
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals("data:echo:hello-undertow", reader.readLine());
+            assertEquals("", reader.readLine());
+            assertNull(reader.readLine());
+        }
+
+        assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testCompleteWithErrorAbortsStream() throws Exception {
+        SseController.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/error"))
+                .GET()
+                .build();
+
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals("data:before-error", reader.readLine());
+            assertEquals("", reader.readLine());
+
+            SseController.proceedLatch.countDown();
+
+            try {
+                // Chunked stream aborted mid-way without final terminator
+                String next = reader.readLine();
+                assertNull(next);
+            } catch (IOException expected) {
+                // Premature EOF / connection reset is expected on aborted HTTP/1.1 chunked stream
+            }
+        }
+
+        assertTrue(SseController.errorLatch.await(5, TimeUnit.SECONDS));
+        assertNotNull(SseController.lastError.get());
+        assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testClientDisconnectDetectedOnWrite() throws Exception {
+        SseController.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/disconnect"))
+                .GET()
+                .build();
+
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals("data:initial", reader.readLine());
+            assertEquals("", reader.readLine());
+        } // Client closes response stream abruptly
+
+        SseController.proceedLatch.countDown();
+        assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
     @Component
     @Bean
     public static class SseController implements ActivityContextAware {
+
+        static final int BURST_COUNT = 80;
 
         ActivityContext activityContext;
         static volatile CountDownLatch proceedLatch = new CountDownLatch(1);
         static volatile CountDownLatch completedLatch = new CountDownLatch(1);
         static volatile CountDownLatch timedOutLatch = new CountDownLatch(1);
+        static volatile CountDownLatch errorLatch = new CountDownLatch(1);
+        static final AtomicReference<Throwable> lastError = new AtomicReference<>();
 
         @Override
         public void setActivityContext(ActivityContext context) {
@@ -187,6 +339,8 @@ class TowSseServerTest {
             proceedLatch = new CountDownLatch(1);
             completedLatch = new CountDownLatch(1);
             timedOutLatch = new CountDownLatch(1);
+            errorLatch = new CountDownLatch(1);
+            lastError.set(null);
         }
 
         @RequestToGet("/sse/stream")
@@ -217,6 +371,96 @@ class TowSseServerTest {
             emitter.onTimeout(() -> timedOutLatch.countDown());
             emitter.onCompletion(() -> completedLatch.countDown());
             emitter.send("waiting");
+            return emitter;
+        }
+
+        @RequestToGet("/sse/delayed")
+        public SseEmitter delayed() {
+            SseEmitter emitter = new SseEmitter(5000L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            Thread.ofVirtual().start(() -> {
+                try {
+                    if (proceedLatch.await(5, TimeUnit.SECONDS)) {
+                        emitter.send(SseEmitter.event().name("delayed").data("first"));
+                        emitter.complete();
+                    }
+                } catch (Exception e) {
+                    emitter.completeWithError(e);
+                }
+            });
+            return emitter;
+        }
+
+        @RequestToGet("/sse/burst")
+        public SseEmitter burst() {
+            SseEmitter emitter = new SseEmitter(5000L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            String padding = "x".repeat(2048);
+            Thread.ofVirtual().start(() -> {
+                try {
+                    for (int i = 0; i < BURST_COUNT; i++) {
+                        emitter.send(SseEmitter.event()
+                                .id(String.valueOf(i))
+                                .data("chunk-" + i + "-" + padding));
+                    }
+                    emitter.complete();
+                } catch (Exception e) {
+                    emitter.completeWithError(e);
+                }
+            });
+            return emitter;
+        }
+
+        @RequestToPost("/sse/post")
+        public SseEmitter post(Translet translet) throws IOException {
+            String body = new String(translet.getRequestAdapter().getInputStream().readAllBytes(),
+                    StandardCharsets.UTF_8);
+            SseEmitter emitter = new SseEmitter(5000L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            emitter.send("echo:" + body);
+            Thread.ofVirtual().start(emitter::complete);
+            return emitter;
+        }
+
+        @RequestToGet("/sse/error")
+        public SseEmitter error() throws IOException {
+            SseEmitter emitter = new SseEmitter(5000L);
+            emitter.onError(t -> {
+                lastError.set(t);
+                errorLatch.countDown();
+            });
+            emitter.onCompletion(() -> completedLatch.countDown());
+            emitter.send("before-error");
+            Thread.ofVirtual().start(() -> {
+                try {
+                    if (proceedLatch.await(5, TimeUnit.SECONDS)) {
+                        emitter.completeWithError(new IllegalStateException("stream failure"));
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            return emitter;
+        }
+
+        @RequestToGet("/sse/disconnect")
+        public SseEmitter disconnect() throws IOException {
+            SseEmitter emitter = new SseEmitter(5000L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            emitter.send("initial");
+            Thread.ofVirtual().start(() -> {
+                try {
+                    if (proceedLatch.await(5, TimeUnit.SECONDS)) {
+                        for (int i = 0; i < 40; i++) {
+                            emitter.send("ping-" + i);
+                            Thread.sleep(50);
+                        }
+                        emitter.complete();
+                    }
+                } catch (Exception ignored) {
+                    // Expected once client closes the socket
+                }
+            });
             return emitter;
         }
 

@@ -30,20 +30,24 @@ import io.undertow.server.handlers.encoding.AllowedContentEncodings;
 import io.undertow.util.Headers;
 import io.undertow.util.HttpString;
 import io.undertow.util.Methods;
-import io.undertow.util.SameThreadExecutor;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.xnio.IoUtils;
 import org.xnio.XnioExecutor;
+import org.xnio.channels.StreamSinkChannel;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -192,6 +196,8 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
      */
     @Override
     public OutputStream getOutputStream() throws IOException {
+        Assert.state(responseStream == null,
+                "Cannot call getOutputStream(), streaming already started");
         Assert.state(responseState != ResponseState.WRITER,
                 "Cannot call getOutputStream(), getWriter() already called");
         responseState = ResponseState.STREAM;
@@ -214,6 +220,8 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
     @Override
     public Writer getWriter() throws IOException {
         if (writer == null) {
+            Assert.state(responseStream == null,
+                    "Cannot call getWriter(), streaming already started");
             Assert.state(responseState != ResponseState.STREAM,
                     "Cannot call getWriter(), getOutputStream() already called");
             responseState = ResponseState.WRITER;
@@ -359,14 +367,14 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
             exchange.getResponseHeaders().put(Headers.CONTENT_ENCODING, Headers.IDENTITY.toString());
         }
 
-        ifStartBlocking();
-        OutputStream out = exchange.getOutputStream();
-        this.outputStream = out;
+        StreamSinkChannel sink = exchange.getResponseChannel();
+        if (sink == null) {
+            throw new IOException("Response channel is not available");
+        }
 
-        exchange.dispatch(SameThreadExecutor.INSTANCE, () -> {});
-        out.flush();
-
-        TowResponseStream stream = new TowResponseStream(exchange, out);
+        TowResponseStream stream = new TowResponseStream(exchange, sink);
+        sink.getWriteSetter().set(channel -> stream.drainOnIoThread());
+        sink.getCloseSetter().set(channel -> stream.handleChannelClosed());
         exchange.addExchangeCompleteListener((ex, next) -> {
             try {
                 stream.handleClose();
@@ -377,6 +385,9 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
         if (timeout != null && timeout > 0L) {
             stream.scheduleTimeout(timeout);
         }
+        // Defer channel flushing/resuming until after the active handler call returns
+        // so that WriteDispatchChannel does not see isInCall() + FLAG_DISPATCHED together
+        exchange.dispatch(sink.getIoThread(), stream::startOnIoThread);
         this.responseStream = stream;
         return stream;
     }
@@ -435,13 +446,19 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
 
         private final HttpServerExchange exchange;
 
-        private final OutputStream outputStream;
+        private final StreamSinkChannel sink;
 
-        private final Object writeLock = new Object();
+        private final Object stateLock = new Object();
+
+        private final Queue<ByteBuffer> writeQueue = new ConcurrentLinkedQueue<>();
 
         private final AtomicBoolean open = new AtomicBoolean(true);
 
         private final AtomicBoolean closeNotified = new AtomicBoolean(false);
+
+        private final AtomicBoolean drainScheduled = new AtomicBoolean(false);
+
+        private final AtomicBoolean exchangeFinished = new AtomicBoolean(false);
 
         private final List<Runnable> closeCallbacks = new CopyOnWriteArrayList<>();
 
@@ -449,16 +466,30 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
 
         private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
 
+        private volatile boolean started;
+
+        private volatile boolean flushRequested;
+
+        private volatile boolean completing;
+
+        private volatile boolean aborted;
+
         private volatile XnioExecutor.Key timeoutKey;
 
-        private TowResponseStream(@NonNull HttpServerExchange exchange, @NonNull OutputStream outputStream) {
+        private TowResponseStream(@NonNull HttpServerExchange exchange, @NonNull StreamSinkChannel sink) {
             this.exchange = exchange;
-            this.outputStream = outputStream;
+            this.sink = sink;
         }
 
         private void scheduleTimeout(long timeoutMillis) {
             this.timeoutKey = exchange.getIoThread().executeAfter(
-                    () -> exchange.getConnection().getWorker().execute(this::handleTimeout),
+                    () -> {
+                        try {
+                            exchange.getConnection().getWorker().execute(this::handleTimeout);
+                        } catch (RejectedExecutionException ignored) {
+                            handleTimeout();
+                        }
+                    },
                     timeoutMillis,
                     TimeUnit.MILLISECONDS);
         }
@@ -470,51 +501,83 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
             }
         }
 
+        private void startOnIoThread() {
+            // Flush initial response headers immediately even if nothing has been queued yet
+            flushRequested = true;
+            started = true;
+            if (aborted) {
+                abortOnIoThread();
+                return;
+            }
+            if (drainScheduled.compareAndSet(false, true)) {
+                drainOnIoThread();
+            }
+        }
+
         @Override
         public void write(byte[] data) throws IOException {
             if (data == null || data.length == 0) {
                 return;
             }
-            synchronized (writeLock) {
-                if (!open.get()) {
+            synchronized (stateLock) {
+                if (!open.get() || !sink.isOpen()) {
                     throw new IOException("Response stream is closed");
                 }
-                outputStream.write(data);
+                writeQueue.add(ByteBuffer.wrap(data.clone()));
             }
+            requestDrain();
         }
 
         @Override
         public void flush() throws IOException {
-            synchronized (writeLock) {
-                if (!open.get()) {
+            synchronized (stateLock) {
+                if (!open.get() || !sink.isOpen()) {
                     throw new IOException("Response stream is closed");
                 }
-                outputStream.flush();
+                flushRequested = true;
             }
+            requestDrain();
         }
 
         @Override
         public void complete() {
-            if (open.compareAndSet(true, false)) {
+            boolean transitioned;
+            synchronized (stateLock) {
+                transitioned = open.compareAndSet(true, false);
+                if (transitioned) {
+                    completing = true;
+                }
+            }
+            if (transitioned) {
                 cancelTimeout();
-                finishExchange();
+                requestDrain();
                 fireClose();
             }
         }
 
         @Override
         public void completeWithError(Throwable cause) {
-            if (open.compareAndSet(true, false)) {
+            boolean transitioned;
+            synchronized (stateLock) {
+                transitioned = open.compareAndSet(true, false);
+                if (transitioned) {
+                    aborted = true;
+                    writeQueue.clear();
+                }
+            }
+            if (transitioned) {
                 cancelTimeout();
                 fireError(cause);
-                finishExchange();
+                if (started) {
+                    executeOnIoThread(this::abortOnIoThread);
+                }
                 fireClose();
             }
         }
 
         @Override
         public boolean isOpen() {
-            return open.get();
+            return open.get() && sink.isOpen();
         }
 
         @Override
@@ -538,23 +601,146 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
             }
         }
 
-        private void finishExchange() {
+        private void requestDrain() {
+            if (started && drainScheduled.compareAndSet(false, true)) {
+                executeOnIoThread(this::drainOnIoThread);
+            }
+        }
+
+        private void executeOnIoThread(Runnable task) {
             if (exchange.isInIoThread()) {
-                exchange.getConnection().getWorker().execute(this::endExchangeSafely);
+                task.run();
+            } else {
+                try {
+                    sink.getIoThread().execute(task);
+                } catch (RejectedExecutionException e) {
+                    handleChannelShutdown(e);
+                }
+            }
+        }
+
+        private void drainOnIoThread() {
+            try {
+                for (;;) {
+                    if (aborted) {
+                        abortOnIoThread();
+                        return;
+                    }
+
+                    ByteBuffer current;
+                    while ((current = writeQueue.peek()) != null) {
+                        while (current.hasRemaining()) {
+                            int written = sink.write(current);
+                            if (written == 0) {
+                                sink.resumeWrites();
+                                return;
+                            }
+                        }
+                        writeQueue.poll();
+                    }
+
+                    if (flushRequested || completing) {
+                        if (!sink.flush()) {
+                            sink.resumeWrites();
+                            return;
+                        }
+                        flushRequested = false;
+                    }
+
+                    if (completing) {
+                        if (!writeQueue.isEmpty()) {
+                            continue;
+                        }
+                        sink.suspendWrites();
+                        drainScheduled.set(false);
+                        finishExchange();
+                        return;
+                    }
+
+                    sink.suspendWrites();
+                    drainScheduled.set(false);
+
+                    // Re-check after clearing drainScheduled to prevent missed wakeups
+                    if (aborted || completing || flushRequested || !writeQueue.isEmpty()) {
+                        if (drainScheduled.compareAndSet(false, true)) {
+                            continue;
+                        }
+                    }
+                    return;
+                }
+            } catch (IOException e) {
+                handleWriteFailure(e);
+            } catch (Throwable t) {
+                handleWriteFailure(new IOException("Unexpected error on streaming channel", t));
+            }
+        }
+
+        private void finishExchange() {
+            if (exchange.isBlocking() && exchange.isInIoThread()) {
+                try {
+                    exchange.getConnection().getWorker().execute(this::endExchangeSafely);
+                } catch (RejectedExecutionException ignored) {
+                    IoUtils.safeClose(sink, exchange.getConnection());
+                }
             } else {
                 endExchangeSafely();
             }
         }
 
         private void endExchangeSafely() {
-            try {
-                synchronized (writeLock) {
+            if (exchangeFinished.compareAndSet(false, true)) {
+                try {
                     if (!exchange.isComplete()) {
                         exchange.endExchange();
                     }
+                } catch (Throwable ignored) {
+                    IoUtils.safeClose(exchange.getConnection());
                 }
-            } catch (Throwable ignored) {
-                IoUtils.safeClose(exchange.getConnection());
+            }
+        }
+
+        private void abortOnIoThread() {
+            writeQueue.clear();
+            sink.suspendWrites();
+            drainScheduled.set(false);
+            IoUtils.safeClose(sink, exchange.getConnection());
+            if (!exchange.isComplete()) {
+                finishExchange();
+            }
+        }
+
+        private void handleWriteFailure(IOException cause) {
+            boolean transitioned;
+            synchronized (stateLock) {
+                transitioned = open.compareAndSet(true, false);
+                aborted = true;
+                writeQueue.clear();
+            }
+            cancelTimeout();
+            if (transitioned) {
+                fireError(cause);
+            }
+            abortOnIoThread();
+            if (transitioned) {
+                fireClose();
+            }
+        }
+
+        private void handleChannelShutdown(RejectedExecutionException cause) {
+            boolean transitioned;
+            synchronized (stateLock) {
+                transitioned = open.compareAndSet(true, false);
+                aborted = true;
+                writeQueue.clear();
+                drainScheduled.set(false);
+            }
+            cancelTimeout();
+            if (transitioned) {
+                fireError(cause);
+            }
+            IoUtils.safeClose(sink, exchange.getConnection());
+            if (transitioned) {
+                fireClose();
             }
         }
 
@@ -565,8 +751,18 @@ public class TowResponseAdapter extends AbstractResponseAdapter {
             complete();
         }
 
+        private void handleChannelClosed() {
+            handleClose();
+            if (started && !exchange.isComplete()) {
+                finishExchange();
+            }
+        }
+
         private void handleClose() {
-            open.set(false);
+            synchronized (stateLock) {
+                open.set(false);
+                writeQueue.clear();
+            }
             cancelTimeout();
             fireClose();
         }
