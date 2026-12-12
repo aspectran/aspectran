@@ -16,6 +16,6 @@
 /**
  * Provides Server-Sent Events (SSE) support for Aspectran web applications,
  * including {@link com.aspectran.web.sse.SseEmitter}, event builders, and
- * {@link com.aspectran.web.sse.SseEmitterRegistry}.
+ * {@link com.aspectran.web.sse.SseEmitterGroup}.
  */
 package com.aspectran.web.sse;

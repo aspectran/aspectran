@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 /**
- * Provides the core classes for building Jakarta EE compatible web applications with Aspectran.
- * <p>This package defines the top-level components and entry points for deploying
- * Aspectran applications within any standard Java Servlet container. It integrates
- * Aspectran's core processing pipeline with the Servlet API, enabling full-featured
- * web development.</p>
+ * Provides the core web abstractions and shared support components for building
+ * web applications with Aspectran.
+ * <p>This package serves as the common web layer shared across Servlet, Undertow,
+ * and Netty runtimes, integrating Aspectran's core processing pipeline with
+ * HTTP semantics, REST responses, Server-Sent Events (SSE), WebSocket support,
+ * and web utility components.</p>
  */
 package com.aspectran.web;

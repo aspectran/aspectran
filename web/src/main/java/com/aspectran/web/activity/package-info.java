@@ -14,11 +14,10 @@
  * limitations under the License.
  */
 /**
- * Provides the specialized {@link com.aspectran.core.activity.Activity} implementation
- * for the Java Servlet-based web environment.
- * <p>This package contains {@link com.aspectran.web.activity.WebActivity}, which
- * adapts the core Aspectran activity to handle HTTP requests and responses. It acts
- * as the crucial bridge between the Servlet API and Aspectran's internal processing
- * pipeline, enabling full-featured web application development.</p>
+ * Provides web-specific extensions to Aspectran's activity processing layer.
+ * <p>This package groups shared request parsing and response handling components
+ * under {@code com.aspectran.web.activity.request} and
+ * {@code com.aspectran.web.activity.response} for use across Servlet, Undertow,
+ * and Netty web environments.</p>
  */
 package com.aspectran.web.activity;

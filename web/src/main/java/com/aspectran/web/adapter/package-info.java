@@ -14,12 +14,10 @@
  * limitations under the License.
  */
 /**
- * Provides adapter implementations that bridge the Aspectran framework with the
- * standard Jakarta Servlet API, enabling Aspectran to operate in a web environment.
- * <p>This package contains adapters for {@code HttpServletRequest},
- * {@code HttpServletResponse}, and {@code HttpSession}, which wrap the native
- * Servlet objects to expose them through Aspectran's unified adapter interfaces.
- * This abstraction allows the core framework to remain independent of the
- * specific execution environment.
+ * Provides web-specific request adapter abstractions for Aspectran.
+ * <p>This package defines {@link com.aspectran.web.adapter.WebRequestAdapter} and
+ * {@link com.aspectran.web.adapter.AbstractWebRequestAdapter}, extending
+ * {@link com.aspectran.core.adapter.RequestAdapter} with common web capabilities
+ * shared by Servlet, Undertow, and Netty runtime adapters.</p>
  */
 package com.aspectran.web.adapter;
