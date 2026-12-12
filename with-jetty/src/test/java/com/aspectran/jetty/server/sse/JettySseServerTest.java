@@ -289,6 +289,7 @@ class JettySseServerTest {
         @RequestToGet("/sse/timeout")
         public SseEmitter timeout() throws IOException {
             SseEmitter emitter = new SseEmitter(150L);
+            emitter.setHeartbeatEnabled(false);
             emitter.onTimeout(() -> timedOutLatch.countDown());
             emitter.onCompletion(() -> completedLatch.countDown());
             emitter.send("waiting");

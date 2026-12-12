@@ -350,6 +350,7 @@ class NettySseServerTest {
         @RequestToGet("/sse/timeout")
         public SseEmitter timeout() throws IOException {
             SseEmitter emitter = new SseEmitter(150L);
+            emitter.setHeartbeatEnabled(false);
             emitter.onTimeout(() -> {
                 timedOut.set(true);
                 timedOutLatch.countDown();
