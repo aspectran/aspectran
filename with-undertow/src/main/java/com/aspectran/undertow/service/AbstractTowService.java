@@ -15,40 +15,26 @@
  */
 package com.aspectran.undertow.service;
 
-import com.aspectran.core.context.config.AcceptableConfig;
-import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.WebConfig;
 import com.aspectran.core.service.CoreService;
-import com.aspectran.core.service.DefaultCoreService;
-import com.aspectran.core.service.RequestAcceptor;
+import com.aspectran.web.service.AbstractWebService;
 import io.undertow.server.handlers.resource.ResourceManager;
-import org.jspecify.annotations.NonNull;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Set;
 
 /**
  * Abstract base class for {@link TowService} implementations.
- * <p>This class extends {@link DefaultCoreService} and provides common infrastructure
+ * <p>This class extends {@link AbstractWebService} and provides common infrastructure
  * for running Aspectran on an embedded Undertow server. It handles web-specific configurations
  * from {@link WebConfig} and provides properties for URI decoding, trailing slash redirects,
  * and session adaptability.</p>
  */
-public abstract class AbstractTowService extends DefaultCoreService implements TowService {
+public abstract class AbstractTowService extends AbstractWebService implements TowService {
 
     private ResourceManager resourceManager;
 
     private boolean sessionAdaptable = true;
-
-    private String uriDecoding;
-
-    private boolean trailingSlashRedirect;
-
-    private boolean legacyHeadHandling = true;
-
-    private boolean proxyAddressForwarding;
 
     /**
      * Instantiates a new AbstractTowService.
@@ -106,107 +92,6 @@ public abstract class AbstractTowService extends DefaultCoreService implements T
     public void removeAttribute(String name) {
         if (getApplicationAdapter() != null) {
             getApplicationAdapter().removeAttribute(name);
-        }
-    }
-
-    /**
-     * Returns the character encoding for decoding the URI.
-     * @return the URI character encoding
-     */
-    public String getUriDecoding() {
-        return uriDecoding;
-    }
-
-    /**
-     * Sets the character encoding for decoding the URI.
-     * @param uriDecoding the URI character encoding
-     */
-    protected void setUriDecoding(String uriDecoding) {
-        this.uriDecoding = uriDecoding;
-    }
-
-    /**
-     * Returns whether to redirect requests with a trailing slash.
-     * @return true if trailing slash redirect is enabled, false otherwise
-     */
-    public boolean isTrailingSlashRedirect() {
-        return trailingSlashRedirect;
-    }
-
-    /**
-     * Sets whether to redirect requests with a trailing slash.
-     * @param trailingSlashRedirect true to enable trailing slash redirect; false otherwise
-     */
-    protected void setTrailingSlashRedirect(boolean trailingSlashRedirect) {
-        this.trailingSlashRedirect = trailingSlashRedirect;
-    }
-
-    @Override
-    public boolean isLegacyHeadHandling() {
-        return legacyHeadHandling;
-    }
-
-    /**
-     * Sets whether legacy HTTP HEAD request handling is enabled.
-     * @param legacyHeadHandling {@code true} to enable legacy HEAD handling; {@code false} otherwise
-     */
-    public void setLegacyHeadHandling(boolean legacyHeadHandling) {
-        this.legacyHeadHandling = legacyHeadHandling;
-    }
-
-    @Override
-    public boolean isProxyAddressForwarding() {
-        return proxyAddressForwarding;
-    }
-
-    @Override
-    public void setProxyAddressForwarding(boolean proxyAddressForwarding) {
-        this.proxyAddressForwarding = proxyAddressForwarding;
-    }
-
-    /**
-     * Overrides the default configuration process to apply web-specific settings.
-     * @param aspectranConfig the main Aspectran configuration
-     */
-    @Override
-    protected void configure(@NonNull AspectranConfig aspectranConfig) {
-        super.configure(aspectranConfig);
-
-        List<WebConfig> webConfigList = new ArrayList<>();
-        if (aspectranConfig.hasWebConfig()) {
-            webConfigList.add(aspectranConfig.getWebConfig());
-        }
-        for (CoreService parentService = getParentService();
-             parentService != null; parentService = parentService.getParentService()) {
-            webConfigList.addFirst(parentService.getAspectranConfig().getWebConfig());
-        }
-        for (WebConfig webConfig : webConfigList) {
-            configure(webConfig);
-        }
-    }
-
-    /**
-     * Applies settings from a {@link WebConfig} object to this service.
-     * @param webConfig the web configuration to apply
-     */
-    protected void configure(@NonNull WebConfig webConfig) {
-        setUriDecoding(webConfig.getUriDecoding());
-
-        if (webConfig.hasTrailingSlashRedirect()) {
-            setTrailingSlashRedirect(webConfig.isTrailingSlashRedirect());
-        }
-
-        if (webConfig.hasLegacyHeadHandling()) {
-            setLegacyHeadHandling(webConfig.isLegacyHeadHandling());
-        }
-
-        if (webConfig.hasProxyAddressForwarding()) {
-            setProxyAddressForwarding(webConfig.isProxyAddressForwarding());
-        }
-
-        AcceptableConfig acceptableConfig = webConfig.getAcceptableConfig();
-        if (acceptableConfig != null) {
-            setRequestAcceptor(new RequestAcceptor(acceptableConfig));
         }
     }
 

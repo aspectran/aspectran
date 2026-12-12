@@ -107,6 +107,21 @@ public interface ServletWebService extends WebService {
     }
 
     /**
+     * Finds the root {@link DefaultServletWebService} from the {@link ServletContext},
+     * returning {@code null} if none is registered.
+     * @param servletContext the servlet context to search within
+     * @return the root web service, or {@code null} if not found
+     */
+    @Nullable
+    static DefaultServletWebService findWebServiceOrNull(@Nullable ServletContext servletContext) {
+        if (servletContext == null) {
+            return null;
+        }
+        Object attr = servletContext.getAttribute(ROOT_WEB_SERVICE_ATTR_NAME);
+        return (attr instanceof DefaultServletWebService webService ? webService : null);
+    }
+
+    /**
      * Finds the {@link DefaultServletWebService} associated with the given {@link ServletRequest}.
      * It first checks for a derived service, then falls back to the root service.
      * @param servletRequest the servlet request to search within

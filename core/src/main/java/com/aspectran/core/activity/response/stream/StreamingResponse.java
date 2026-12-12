@@ -89,6 +89,7 @@ public class StreamingResponse implements Response {
         }
 
         try {
+            responseAdapter.prepareStream(target);
             target.prepare(responseAdapter);
             Long timeout = target.getTimeout();
             if (timeout == null) {
@@ -96,6 +97,7 @@ public class StreamingResponse implements Response {
             }
             ResponseStream stream = responseAdapter.openStream(timeout);
             target.initialize(stream);
+            responseAdapter.onStreamInitialized(target);
         } catch (Exception e) {
             target.onInitError(e);
             throw new StreamingResponseException(target, e);

@@ -42,6 +42,9 @@ public class WebConfig extends DefaultParameters {
     /** The configuration for acceptable request patterns. */
     private static final ParameterKey acceptable;
 
+    /** The configuration for Server-Sent Events (SSE). */
+    private static final ParameterKey sse;
+
     private static final ParameterKey[] parameterKeys;
 
     static {
@@ -51,6 +54,7 @@ public class WebConfig extends DefaultParameters {
         legacyHeadHandling = new ParameterKey("legacyHeadHandling", ValueType.BOOLEAN);
         proxyAddressForwarding = new ParameterKey("proxyAddressForwarding", ValueType.BOOLEAN);
         acceptable = new ParameterKey("acceptable", AcceptableConfig.class);
+        sse = new ParameterKey("sse", WebSseConfig.class);
 
         parameterKeys = new ParameterKey[] {
                 uriDecoding,
@@ -58,7 +62,8 @@ public class WebConfig extends DefaultParameters {
                 trailingSlashRedirect,
                 legacyHeadHandling,
                 proxyAddressForwarding,
-                acceptable
+                acceptable,
+                sse
         };
     }
 
@@ -198,6 +203,31 @@ public class WebConfig extends DefaultParameters {
      */
     public AcceptableConfig touchAcceptableConfig() {
         return touchParameters(acceptable);
+    }
+
+    /**
+     * Returns whether the Server-Sent Events (SSE) configuration is present.
+     * @return {@code true} if the SSE configuration is present; {@code false} otherwise
+     */
+    public boolean hasSseConfig() {
+        return hasValue(sse);
+    }
+
+    /**
+     * Returns the configuration for Server-Sent Events (SSE).
+     * @return the {@code WebSseConfig} instance, or {@code null} if not configured
+     */
+    public WebSseConfig getSseConfig() {
+        return getParameters(sse);
+    }
+
+    /**
+     * Returns the existing configuration for Server-Sent Events (SSE)
+     * or creates a new one if it does not exist.
+     * @return a non-null {@code WebSseConfig} instance
+     */
+    public WebSseConfig touchSseConfig() {
+        return touchParameters(sse);
     }
 
 }

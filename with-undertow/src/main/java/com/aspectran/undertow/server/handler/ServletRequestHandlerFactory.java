@@ -212,6 +212,24 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
         }
     }
 
+    @Override
+    public void prepareShutdown() {
+        if (servletContainer == null) {
+            return;
+        }
+        for (String deploymentName : servletContainer.listDeployments()) {
+            DeploymentManager manager = servletContainer.getDeployment(deploymentName);
+            if (manager != null && manager.getState() == DeploymentManager.State.STARTED) {
+                Deployment deployment = manager.getDeployment();
+                ServletContext servletContext = (deployment != null ? deployment.getServletContext() : null);
+                DefaultServletWebService webService = ServletWebService.findWebServiceOrNull(servletContext);
+                if (webService != null) {
+                    webService.prepareShutdown();
+                }
+            }
+        }
+    }
+
     /**
      * Stops and undeploys all applications from the servlet container.
      * @throws Exception if an error occurs during undeployment

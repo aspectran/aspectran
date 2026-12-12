@@ -20,12 +20,14 @@ import com.aspectran.core.activity.response.RedirectTarget;
 import com.aspectran.core.activity.response.Response;
 import com.aspectran.core.activity.response.ResponseException;
 import com.aspectran.core.activity.response.stream.ResponseStream;
+import com.aspectran.core.activity.response.stream.StreamingResponder;
 import com.aspectran.core.activity.response.transform.TransformResponse;
 import com.aspectran.core.adapter.AbstractResponseAdapter;
 import com.aspectran.core.context.rule.RedirectRule;
 import com.aspectran.core.context.rule.type.FormatType;
 import com.aspectran.utils.Assert;
 import com.aspectran.web.servlet.activity.ServletWebActivity;
+import com.aspectran.web.sse.SseEmitter;
 import com.aspectran.web.support.util.WebUtils;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.AsyncEvent;
@@ -236,6 +238,13 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
     }
 
     @Override
+    public void prepareStream(StreamingResponder responder) {
+        if (responder instanceof SseEmitter && activity instanceof ServletWebActivity servletWebActivity) {
+            servletWebActivity.getWebService().getSseEmitterRegistry().checkCapacity();
+        }
+    }
+
+    @Override
     public ResponseStream openStream(@Nullable Long timeout) throws IOException {
         Assert.state(responseStream == null, "Streaming response already opened");
         HttpServletRequest request = getHttpServletRequest();
@@ -243,6 +252,10 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
         if (!request.isAsyncSupported()) {
             throw new IllegalStateException(
                     "Async is not supported for this servlet request; ensure asyncSupported=true is configured");
+        }
+
+        if (timeout == null && activity instanceof ServletWebActivity servletWebActivity) {
+            timeout = servletWebActivity.getWebService().getSseEmitterRegistry().getDefaultTimeout();
         }
 
         precommitDone = true;
@@ -283,8 +296,18 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
                 // no-op
             }
         });
+        if (activity instanceof ServletWebActivity servletWebActivity) {
+            servletWebActivity.getWebService().registerResponseStream(stream);
+        }
         this.responseStream = stream;
         return stream;
+    }
+
+    @Override
+    public void onStreamInitialized(StreamingResponder responder) {
+        if (responder instanceof SseEmitter emitter && activity instanceof ServletWebActivity servletWebActivity) {
+            servletWebActivity.getWebService().getSseEmitterRegistry().register(emitter);
+        }
     }
 
     @Nullable

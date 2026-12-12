@@ -19,6 +19,7 @@ import com.aspectran.core.component.bean.ablility.DisposableBean;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.jetty.server.servlet.JettyWebAppContext;
 import com.aspectran.utils.StringUtils;
+import com.aspectran.web.servlet.service.ServletWebService;
 import org.eclipse.jetty.ee11.servlet.SessionHandler;
 import org.eclipse.jetty.ee11.webapp.WebAppContext;
 import org.eclipse.jetty.server.Connector;
@@ -269,6 +270,31 @@ public class JettyServer extends Server implements InitializableBean, Disposable
         } finally {
             for (Handler handler : getHandlers()) {
                 handleDeferredDispose(handler);
+            }
+        }
+    }
+
+    /**
+     * Notifies all Aspectran {@link ServletWebService} instances managed by this server
+     * to drain long-lived streaming responses (such as SSE) before awaiting graceful shutdown.
+     */
+    void prepareWebServicesForShutdown() {
+        for (Handler handler : getHandlers()) {
+            prepareWebServicesForShutdown(handler);
+        }
+    }
+
+    private void prepareWebServicesForShutdown(Handler handler) {
+        if (handler instanceof WebAppContext webAppContext) {
+            ServletWebService webService = ServletWebService.findWebServiceOrNull(webAppContext.getServletContext());
+            if (webService != null) {
+                webService.prepareShutdown();
+            }
+        } else if (handler instanceof Handler.Wrapper handlerWrapper) {
+            prepareWebServicesForShutdown(handlerWrapper.getHandler());
+        } else if (handler instanceof Handler.Container handlerContainer) {
+            for (Handler child : handlerContainer.getHandlers()) {
+                prepareWebServicesForShutdown(child);
             }
         }
     }

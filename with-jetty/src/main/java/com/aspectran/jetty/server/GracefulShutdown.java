@@ -24,6 +24,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -59,29 +61,38 @@ final class GracefulShutdown {
      */
     void shutDownGracefully(@NonNull GracefulShutdownCallback callback) {
         logger.info("Commencing graceful shutdown. Waiting for active requests to complete");
-        for (Connector connector : server.getConnectors()) {
-            shutdown(connector);
+        Connector[] connectors = server.getConnectors();
+        List<Future<Void>> connectorFutures = new ArrayList<>(connectors.length);
+        for (Connector connector : connectors) {
+            connectorFutures.add(initiateShutdown(connector));
+        }
+        server.prepareWebServicesForShutdown();
+        for (Future<Void> future : connectorFutures) {
+            awaitConnectorShutdown(future);
         }
         shuttingDown = true;
         awaitShutdown(callback);
     }
 
     /**
-     * Shuts down a single connector, preventing it from accepting new connections.
+     * Initiates shutdown of a single connector, preventing it from accepting new connections.
      * @param connector the connector to shut down
+     * @return the future representing connector shutdown completion
      */
     @SuppressWarnings("unchecked")
-    private void shutdown(@NonNull Connector connector) {
-        Future<Void> result;
+    private Future<Void> initiateShutdown(@NonNull Connector connector) {
         try {
-            result = connector.shutdown();
+            return connector.shutdown();
         } catch (NoSuchMethodError ex) {
             try {
-                result = (Future<Void>)MethodUtils.invokeExactMethod(connector, "shutdown");
+                return (Future<Void>)MethodUtils.invokeExactMethod(connector, "shutdown");
             } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
                 throw new IllegalStateException("Could not access method: shutdown", ExceptionUtils.getRootCause(e));
             }
         }
+    }
+
+    private void awaitConnectorShutdown(@NonNull Future<Void> result) {
         try {
             result.get();
         } catch (InterruptedException ex) {

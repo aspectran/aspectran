@@ -17,11 +17,13 @@ package com.aspectran.netty.adapter;
 
 import com.aspectran.core.activity.response.RedirectTarget;
 import com.aspectran.core.activity.response.stream.ResponseStream;
+import com.aspectran.core.activity.response.stream.StreamingResponder;
 import com.aspectran.core.adapter.AbstractResponseAdapter;
 import com.aspectran.core.context.rule.RedirectRule;
 import com.aspectran.netty.activity.NettyActivity;
 import com.aspectran.netty.server.handler.NettyIdleStateHandler;
 import com.aspectran.utils.Assert;
+import com.aspectran.web.sse.SseEmitter;
 import com.aspectran.web.support.http.MediaType;
 import com.aspectran.web.support.util.UriUtils;
 import com.aspectran.web.support.util.WebUtils;
@@ -404,6 +406,13 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
     }
 
     @Override
+    public void prepareStream(StreamingResponder responder) {
+        if (responder instanceof SseEmitter) {
+            activity.getNettyService().getSseEmitterRegistry().checkCapacity();
+        }
+    }
+
+    @Override
     public ResponseStream openStream(@Nullable Long timeout) throws IOException {
         Assert.state(responseStream == null && !committed.get(), "Cannot open stream; response already committed");
         Assert.state(responseState == ResponseState.NONE,
@@ -446,11 +455,22 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
             }
         });
         ctx.channel().closeFuture().addListener(future -> stream.handleClose());
+        if (timeout == null) {
+            timeout = activity.getNettyService().getSseEmitterRegistry().getDefaultTimeout();
+        }
         if (timeout != null && timeout > 0L) {
             stream.scheduleTimeout(timeout);
         }
+        activity.getNettyService().registerResponseStream(stream);
         this.responseStream = stream;
         return stream;
+    }
+
+    @Override
+    public void onStreamInitialized(StreamingResponder responder) {
+        if (responder instanceof SseEmitter emitter) {
+            activity.getNettyService().getSseEmitterRegistry().register(emitter);
+        }
     }
 
     /**

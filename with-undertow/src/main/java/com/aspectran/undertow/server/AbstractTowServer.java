@@ -346,6 +346,11 @@ public abstract class AbstractTowServer extends AbstractLifeCycle implements Tow
             // Step 1: Reject new incoming requests
             shutdownHandler.shutdown();
 
+            // Step 1.5: Close long-lived streaming responses (e.g. SSE) so awaitShutdown does not hang
+            if (requestHandlerFactory != null) {
+                requestHandlerFactory.prepareShutdown();
+            }
+
             // Step 2: Register a listener to dispose of contexts after all active requests complete
             shutdownHandler.addShutdownListener(shutdownSuccessful -> {
                 try {

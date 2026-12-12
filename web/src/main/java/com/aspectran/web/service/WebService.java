@@ -15,7 +15,10 @@
  */
 package com.aspectran.web.service;
 
+import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.service.CoreService;
+import com.aspectran.web.sse.SseEmitterRegistry;
+import org.jspecify.annotations.NonNull;
 
 import java.util.Set;
 
@@ -76,5 +79,35 @@ public interface WebService extends CoreService {
      * @param proxyAddressForwarding true to enable proxy address forwarding; false otherwise
      */
     void setProxyAddressForwarding(boolean proxyAddressForwarding);
+
+    /**
+     * Returns the {@link SseEmitterRegistry} managed by this web service context.
+     * @return the SSE emitter registry
+     */
+    @NonNull
+    SseEmitterRegistry getSseEmitterRegistry();
+
+    /**
+     * Tracks an active {@link ResponseStream} opened within this web service so that it
+     * can be completed gracefully when the server shuts down.
+     * @param stream the opened response stream
+     */
+    default void registerResponseStream(@NonNull ResponseStream stream) {
+    }
+
+    /**
+     * Unregisters a previously tracked {@link ResponseStream}.
+     * @param stream the response stream to unregister
+     */
+    default void unregisterResponseStream(@NonNull ResponseStream stream) {
+    }
+
+    /**
+     * Prepares this web service for shutdown by shutting down all managed SSE
+     * emitter registries and completing any active streaming responses before the
+     * underlying server waits for in-flight HTTP requests to drain.
+     */
+    default void prepareShutdown() {
+    }
 
 }

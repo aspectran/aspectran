@@ -106,6 +106,15 @@ public class ServletWebActivity extends CoreActivity {
         return Mode.WEB;
     }
 
+    /**
+     * Returns the {@link WebService} associated with this activity.
+     * @return the web service
+     */
+    @NonNull
+    public WebService getWebService() {
+        return webService;
+    }
+
     @Override
     @Nullable
     public String getEffectiveContextPath() {

@@ -133,6 +133,13 @@ public class LightRequestHandlerFactory extends AbstractRequestHandlerFactory im
         throw new UnsupportedOperationException("Not support servlet container");
     }
 
+    @Override
+    public void prepareShutdown() {
+        if (towService != null) {
+            towService.prepareShutdown();
+        }
+    }
+
     /**
      * Disposes of the created {@link DefaultTowService} and stops the session manager.
      * @throws Exception if an error occurs during disposal

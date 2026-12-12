@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 /**
- * Provides Server-Sent Events (SSE) support for Aspectran web applications.
+ * Provides Server-Sent Events (SSE) support for Aspectran web applications,
+ * including {@link com.aspectran.web.sse.SseEmitter}, event builders, and
+ * {@link com.aspectran.web.sse.SseEmitterRegistry}.
  */
-package com.aspectran.web.activity.response.sse;
+package com.aspectran.web.sse;

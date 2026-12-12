@@ -17,6 +17,7 @@ package com.aspectran.core.adapter;
 
 import com.aspectran.core.activity.response.RedirectTarget;
 import com.aspectran.core.activity.response.stream.ResponseStream;
+import com.aspectran.core.activity.response.stream.StreamingResponder;
 import com.aspectran.core.context.rule.RedirectRule;
 import org.jspecify.annotations.Nullable;
 
@@ -188,6 +189,14 @@ public interface ResponseAdapter {
     }
 
     /**
+     * Performs any pre-checks or preparation for the given {@link StreamingResponder}
+     * before response headers are committed and the stream is opened.
+     * @param responder the streaming responder about to be initialized
+     */
+    default void prepareStream(StreamingResponder responder) {
+    }
+
+    /**
      * Opens a streaming response channel, sending response headers immediately and
      * switching this adapter into streaming mode.
      * <p>After this call succeeds, {@link #commit()} must be a no-op and the
@@ -199,6 +208,14 @@ public interface ResponseAdapter {
     default ResponseStream openStream(@Nullable Long timeout) throws IOException {
         throw new UnsupportedOperationException(
                 "Streaming responses are not supported by " + getClass().getName());
+    }
+
+    /**
+     * Notifies this adapter that the given {@link StreamingResponder} has been
+     * initialized with the opened {@link ResponseStream}.
+     * @param responder the initialized streaming responder
+     */
+    default void onStreamInitialized(StreamingResponder responder) {
     }
 
     /**

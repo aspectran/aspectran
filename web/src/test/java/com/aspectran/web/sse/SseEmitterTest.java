@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.aspectran.web.activity.response.sse;
+package com.aspectran.web.sse;
 
 import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.adapter.DefaultResponseAdapter;
@@ -98,9 +98,12 @@ class SseEmitterTest {
     @Test
     void testEarlySendAndCompleteBeforeInitialize() throws IOException {
         SseEmitter emitter = new SseEmitter();
+        assertFalse(emitter.isInitialized());
+        assertFalse(emitter.sendHeartbeat()); // no-op before initialization
         emitter.send("first");
         emitter.send(SseEmitter.event().name("second").data("payload"));
         emitter.complete();
+        assertTrue(emitter.isCompleted());
 
         InMemoryResponseStream stream = new InMemoryResponseStream();
         emitter.initialize(stream);
@@ -108,19 +111,23 @@ class SseEmitterTest {
         assertEquals("data:first\n\nevent:second\ndata:payload\n\n", stream.content());
         assertTrue(stream.completed.get());
         assertFalse(stream.isOpen());
+        assertFalse(emitter.isInitialized());
     }
 
     @Test
-    void testCallbacksFireOnce() throws IOException {
+    void testCallbacksFireOnceAndSupportMultipleListeners() throws IOException {
         SseEmitter emitter = new SseEmitter();
         InMemoryResponseStream stream = new InMemoryResponseStream();
         emitter.initialize(stream);
+        assertTrue(emitter.isInitialized());
 
-        AtomicInteger completionCount = new AtomicInteger();
+        AtomicInteger completionCount1 = new AtomicInteger();
+        AtomicInteger completionCount2 = new AtomicInteger();
         AtomicBoolean timedOut = new AtomicBoolean();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
 
-        emitter.onCompletion(completionCount::incrementAndGet);
+        emitter.onCompletion(completionCount1::incrementAndGet);
+        emitter.onCompletion(completionCount2::incrementAndGet);
         emitter.onTimeout(() -> timedOut.set(true));
         emitter.onError(errorRef::set);
 
@@ -129,15 +136,21 @@ class SseEmitterTest {
         emitter.complete(); // idempotent
         stream.fireClose(); // duplicate close notification
 
-        assertEquals(1, completionCount.get());
+        assertEquals(1, completionCount1.get());
+        assertEquals(1, completionCount2.get());
         assertFalse(timedOut.get());
+        assertTrue(emitter.isCompleted());
+        assertFalse(emitter.isInitialized());
         assertEquals("data:msg1\n\n", stream.content());
         assertThrows(IllegalStateException.class, () -> emitter.send("after-complete"));
+        assertFalse(emitter.sendHeartbeat());
 
-        // Late onCompletion registration when already completed
-        AtomicBoolean lateCalled = new AtomicBoolean();
-        emitter.onCompletion(() -> lateCalled.set(true));
-        assertFalse(lateCalled.get(), "Completion callback should only fire once");
+        // Late onCompletion registration fires once for the newly registered listener only
+        AtomicInteger lateCount = new AtomicInteger();
+        emitter.onCompletion(lateCount::incrementAndGet);
+        assertEquals(1, lateCount.get());
+        assertEquals(1, completionCount1.get());
+        assertEquals(1, completionCount2.get());
     }
 
     @Test
@@ -150,12 +163,16 @@ class SseEmitterTest {
             throw new RuntimeException(e);
         }
         AtomicInteger completionCount = new AtomicInteger();
-        AtomicBoolean timeoutFired = new AtomicBoolean();
-        emitter1.onTimeout(() -> timeoutFired.set(true));
+        AtomicInteger timeoutCount1 = new AtomicInteger();
+        AtomicInteger timeoutCount2 = new AtomicInteger();
+        emitter1.onTimeout(timeoutCount1::incrementAndGet);
+        emitter1.onTimeout(timeoutCount2::incrementAndGet);
         emitter1.onCompletion(completionCount::incrementAndGet);
 
         stream1.fireTimeout();
-        assertTrue(timeoutFired.get());
+        stream1.fireTimeout(); // duplicate
+        assertEquals(1, timeoutCount1.get());
+        assertEquals(1, timeoutCount2.get());
         assertEquals(1, completionCount.get());
 
         SseEmitter emitter2 = new SseEmitter();
@@ -165,16 +182,37 @@ class SseEmitterTest {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
-        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        AtomicReference<Throwable> errorRef1 = new AtomicReference<>();
+        AtomicReference<Throwable> errorRef2 = new AtomicReference<>();
         AtomicInteger completionCount2 = new AtomicInteger();
-        emitter2.onError(errorRef::set);
+        emitter2.onError(errorRef1::set);
+        emitter2.onError(errorRef2::set);
         emitter2.onCompletion(completionCount2::incrementAndGet);
 
         RuntimeException boom = new RuntimeException("boom");
         emitter2.completeWithError(boom);
-        assertEquals(boom, errorRef.get());
+        assertEquals(boom, errorRef1.get());
+        assertEquals(boom, errorRef2.get());
         assertEquals(1, completionCount2.get());
         assertEquals(boom, stream2.error.get());
+    }
+
+    @Test
+    void testSendHeartbeatAndLastSentTime() throws Exception {
+        SseEmitter emitter = new SseEmitter();
+        InMemoryResponseStream stream = new InMemoryResponseStream();
+        emitter.initialize(stream);
+
+        long t0 = emitter.getLastSentTimeNanos();
+        Thread.sleep(5);
+        assertTrue(emitter.sendHeartbeat());
+        long t1 = emitter.getLastSentTimeNanos();
+        assertTrue(t1 > t0);
+        assertEquals(":\n\n", stream.content());
+
+        byte[] customPing = SseEmitter.event().comment("ping").build();
+        assertTrue(emitter.sendHeartbeat(customPing));
+        assertEquals(":\n\n:ping\n\n", stream.content());
     }
 
     @Test
@@ -211,6 +249,27 @@ class SseEmitterTest {
                 assertTrue(content.contains("data:t" + t + "-" + i + "\n\n"));
             }
         }
+    }
+
+    @Test
+    void testSendPreEncodedFrameBeforeAndAfterInitialize() throws Exception {
+        byte[] preEncoded = SseEmitter.event()
+                .id("10")
+                .name("batch")
+                .data("payload")
+                .build();
+
+        SseEmitter emitter = new SseEmitter();
+        emitter.send(preEncoded);
+        assertEquals(0, SseEmitter.event().build().length);
+        emitter.send(new byte[0]); // empty frame ignored
+
+        InMemoryResponseStream stream = new InMemoryResponseStream();
+        emitter.initialize(stream);
+        emitter.send(preEncoded);
+
+        String expected = "id:10\nevent:batch\ndata:payload\n\n";
+        assertEquals(expected + expected, stream.content());
     }
 
     private static class RecordingResponseAdapter extends DefaultResponseAdapter {

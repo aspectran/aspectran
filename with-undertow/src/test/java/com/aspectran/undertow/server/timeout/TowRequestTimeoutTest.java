@@ -38,7 +38,7 @@ import com.aspectran.undertow.server.DefaultTowServer;
 import com.aspectran.undertow.server.HttpListenerConfig;
 import com.aspectran.undertow.server.TowOptions;
 import com.aspectran.undertow.server.handler.LightRequestHandlerFactory;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
 import io.undertow.Undertow;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

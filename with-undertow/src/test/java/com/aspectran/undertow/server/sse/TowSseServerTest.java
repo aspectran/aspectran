@@ -25,12 +25,14 @@ import com.aspectran.core.activity.Translet;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.WebConfig;
 import com.aspectran.embed.service.EmbeddedAspectran;
+import com.aspectran.undertow.activity.TowActivity;
 import com.aspectran.undertow.server.DefaultTowServer;
 import com.aspectran.undertow.server.HttpListenerConfig;
 import com.aspectran.undertow.server.handler.LightRequestHandlerFactory;
 import com.aspectran.undertow.server.handler.encoding.ContentEncodingPredicates;
 import com.aspectran.undertow.server.handler.encoding.EncodingHandlerWrapper;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitterRegistry;
 import io.undertow.server.HandlerWrapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -317,6 +319,84 @@ class TowSseServerTest {
         assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    void testGracefulShutdownDrainsOpenSseWithoutHanging() throws Exception {
+        SseController.reset();
+
+        AspectranConfig localConfig = new AspectranConfig();
+        localConfig.touchContextConfig().addBasePackage("com.aspectran.undertow.server.sse");
+        WebConfig webConfig = localConfig.touchWebConfig();
+        webConfig.setUriDecoding("utf-8");
+        webConfig.touchAcceptableConfig().addIncludePattern("/**");
+        webConfig.touchSseConfig().setHeartbeatInterval(150L).setHeartbeatComment("tow-ping");
+
+        EmbeddedAspectran localAspectran = EmbeddedAspectran.run(localConfig);
+        DefaultTowServer localServer = new DefaultTowServer();
+        try {
+            LightRequestHandlerFactory handlerFactory = new LightRequestHandlerFactory();
+            handlerFactory.setActivityContext(localAspectran.getBean(SseController.class).activityContext);
+
+            HttpListenerConfig listenerConfig = new HttpListenerConfig();
+            listenerConfig.setHost("127.0.0.1");
+            listenerConfig.setPort(0);
+
+            localServer.setHttpListeners(new HttpListenerConfig[] { listenerConfig });
+            localServer.setRequestHandlerFactory(handlerFactory);
+            localServer.setShutdownGracefully(true);
+            localServer.setShutdownTimeoutSecs(0); // wait indefinitely unless SSE streams drain cleanly
+            localServer.start();
+
+            int localPort = localServer.getActivePort();
+            HttpClient client = HttpClient.newHttpClient();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("http://127.0.0.1:" + localPort + "/sse/hold"))
+                    .GET()
+                    .build();
+
+            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            assertEquals(200, response.statusCode());
+
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                assertEquals("data:open", reader.readLine());
+                assertEquals("", reader.readLine());
+
+                // Wait for at least one registry heartbeat
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (":tow-ping".equals(line)) {
+                        assertEquals("", reader.readLine());
+                        break;
+                    }
+                }
+
+                // Stop server while SSE stream is still open; must not hang
+                CountDownLatch stopDone = new CountDownLatch(1);
+                Thread.ofVirtual().start(() -> {
+                    try {
+                        localServer.stop();
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    } finally {
+                        stopDone.countDown();
+                    }
+                });
+
+                assertTrue(stopDone.await(5, TimeUnit.SECONDS),
+                        "Undertow graceful shutdown hung with open SSE stream");
+                assertNull(reader.readLine());
+            }
+
+            assertTrue(SseController.completedLatch.await(5, TimeUnit.SECONDS));
+            assertEquals(0, SseController.lastRegistry.size());
+        } finally {
+            if (localServer.isRunning()) {
+                localServer.stop();
+            }
+            localAspectran.destroy();
+        }
+    }
+
     @Component
     @Bean
     public static class SseController implements ActivityContextAware {
@@ -328,6 +408,7 @@ class TowSseServerTest {
         static volatile CountDownLatch completedLatch = new CountDownLatch(1);
         static volatile CountDownLatch timedOutLatch = new CountDownLatch(1);
         static volatile CountDownLatch errorLatch = new CountDownLatch(1);
+        static volatile SseEmitterRegistry lastRegistry;
         static final AtomicReference<Throwable> lastError = new AtomicReference<>();
 
         @Override
@@ -461,6 +542,16 @@ class TowSseServerTest {
                     // Expected once client closes the socket
                 }
             });
+            return emitter;
+        }
+
+        @RequestToGet("/sse/hold")
+        public SseEmitter hold() throws IOException {
+            lastRegistry = ((TowActivity) activityContext.getCurrentActivity())
+                    .getTowService().getSseEmitterRegistry();
+            SseEmitter emitter = new SseEmitter(0L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            emitter.send("open");
             return emitter;
         }
 

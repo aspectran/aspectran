@@ -18,12 +18,16 @@ package com.aspectran.netty.server.sse;
 import com.aspectran.core.component.bean.annotation.Bean;
 import com.aspectran.core.component.bean.annotation.Component;
 import com.aspectran.core.component.bean.annotation.RequestToGet;
+import com.aspectran.core.component.bean.aware.ActivityContextAware;
+import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.embed.service.EmbeddedAspectran;
+import com.aspectran.netty.activity.NettyActivity;
 import com.aspectran.netty.server.AbstractNettyServer;
 import com.aspectran.netty.server.NettyServer;
 import com.aspectran.utils.ResourceUtils;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -68,6 +72,9 @@ class NettySseServerTest {
         File configFile = ResourceUtils.getResourceAsFile("config/aspectran-config.apon");
         AspectranConfig aspectranConfig = new AspectranConfig(configFile);
         aspectranConfig.touchContextConfig().addBasePackage("com.aspectran.netty.server.sse");
+        aspectranConfig.touchWebConfig().touchSseConfig()
+                .setHeartbeatInterval(300L)
+                .setHeartbeatComment("alive");
 
         aspectran = EmbeddedAspectran.run(aspectranConfig);
         nettyServer = aspectran.getBean("netty.server");
@@ -222,16 +229,66 @@ class NettySseServerTest {
         assertTrue(controller.completedLatch.await(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    void testSseKeptAliveByWebServiceRegistryHeartbeat() throws Exception {
+        SseController controller = aspectran.getBean(SseController.class);
+        controller.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/registry"))
+                .GET()
+                .build();
+
+        long started = System.nanoTime();
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        int heartbeats = 0;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals("data:registered", reader.readLine());
+            assertEquals("", reader.readLine());
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (":alive".equals(line)) {
+                    heartbeats++;
+                    if (heartbeats == 5) {
+                        // Trigger push directly via emitter once we have exceeded idleTimeout
+                        controller.activeEmitter.send("pushed-after-idle");
+                        controller.activeEmitter.complete();
+                    }
+                } else if ("data:pushed-after-idle".equals(line)) {
+                    break;
+                }
+            }
+        }
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertTrue(elapsedMillis > IDLE_TIMEOUT, "Stream closed before exceeding idleTimeout: " + elapsedMillis + " ms");
+        assertTrue(heartbeats >= 5, "Expected at least 5 registry heartbeats, got " + heartbeats);
+        assertTrue(controller.completedLatch.await(5, TimeUnit.SECONDS));
+        assertEquals(0, controller.lastRegistry.size());
+    }
+
     @Component
     @Bean
-    public static class SseController {
+    public static class SseController implements ActivityContextAware {
 
         static final int HEARTBEAT_COUNT = 8;
 
+        ActivityContext activityContext;
         volatile CountDownLatch proceedLatch = new CountDownLatch(1);
         volatile CountDownLatch completedLatch = new CountDownLatch(1);
         volatile CountDownLatch timedOutLatch = new CountDownLatch(1);
+        volatile SseEmitterRegistry lastRegistry;
+        volatile SseEmitter activeEmitter;
         final AtomicBoolean timedOut = new AtomicBoolean();
+
+        @Override
+        public void setActivityContext(ActivityContext context) {
+            this.activityContext = context;
+        }
 
         void reset() {
             proceedLatch = new CountDownLatch(1);
@@ -284,6 +341,7 @@ class NettySseServerTest {
         @RequestToGet("/sse/silent")
         public SseEmitter silent() throws IOException {
             SseEmitter emitter = new SseEmitter(0L);
+            emitter.setHeartbeatEnabled(false);
             emitter.onCompletion(() -> completedLatch.countDown());
             emitter.send("hello");
             return emitter;
@@ -298,6 +356,17 @@ class NettySseServerTest {
             });
             emitter.onCompletion(() -> completedLatch.countDown());
             emitter.send("waiting");
+            return emitter;
+        }
+
+        @RequestToGet("/sse/registry")
+        public SseEmitter registry() throws IOException {
+            this.lastRegistry = ((NettyActivity) activityContext.getCurrentActivity())
+                    .getNettyService().getSseEmitterRegistry();
+            SseEmitter emitter = new SseEmitter(0L);
+            this.activeEmitter = emitter;
+            emitter.onCompletion(() -> completedLatch.countDown());
+            emitter.send("registered");
             return emitter;
         }
 

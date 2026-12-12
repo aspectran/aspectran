@@ -15,13 +15,11 @@
  */
 package com.aspectran.web.servlet.service;
 
-import com.aspectran.core.context.config.AcceptableConfig;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.WebConfig;
 import com.aspectran.core.service.CoreService;
-import com.aspectran.core.service.DefaultCoreService;
-import com.aspectran.core.service.RequestAcceptor;
 import com.aspectran.utils.StringUtils;
+import com.aspectran.web.service.AbstractWebService;
 import com.aspectran.web.service.WebService;
 import com.aspectran.web.service.WebServiceClassLoader;
 import com.aspectran.web.support.i18n.locale.AcceptHeaderLocaleResolver;
@@ -29,20 +27,18 @@ import jakarta.servlet.ServletContext;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Set;
 
 /**
  * Abstract base class for {@link WebService} implementations.
- * <p>This class extends {@link com.aspectran.core.service.DefaultCoreService}
+ * <p>This class extends {@link AbstractWebService}
  * and provides common infrastructure for running Aspectran within a Servlet container.
  * It handles the integration with the {@link jakarta.servlet.ServletContext},
  * manages web-specific configurations from {@link com.aspectran.core.context.config.WebConfig},
  * and provides a mechanism for handling static resource requests via a default servlet.</p>
  */
-public abstract class AbstractServletWebService extends DefaultCoreService implements ServletWebService {
+public abstract class AbstractServletWebService extends AbstractWebService implements ServletWebService {
 
     private final String contextPath;
 
@@ -52,19 +48,13 @@ public abstract class AbstractServletWebService extends DefaultCoreService imple
 
     private boolean sessionAdaptable = true;
 
-    private String uriDecoding;
-
-    private boolean trailingSlashRedirect = true;
-
-    private boolean legacyHeadHandling = true;
-
-    private boolean proxyAddressForwarding;
-
     AbstractServletWebService(@NonNull ServletContext servletContext, @Nullable CoreService parentService, boolean derived) {
         super(parentService, derived);
         this.contextPath = StringUtils.nullToEmpty(servletContext.getContextPath());
         this.servletContext = servletContext;
         this.defaultServletHttpRequestHandler = new DefaultServletHttpRequestHandler(servletContext, this);
+        setTrailingSlashRedirect(true);
+        setDefaultAsyncHeartbeat(true);
     }
 
     /**
@@ -116,40 +106,6 @@ public abstract class AbstractServletWebService extends DefaultCoreService imple
         servletContext.removeAttribute(name);
     }
 
-    public String getUriDecoding() {
-        return uriDecoding;
-    }
-
-    protected void setUriDecoding(String uriDecoding) {
-        this.uriDecoding = uriDecoding;
-    }
-
-    public boolean isTrailingSlashRedirect() {
-        return trailingSlashRedirect;
-    }
-
-    protected void setTrailingSlashRedirect(boolean trailingSlashRedirect) {
-        this.trailingSlashRedirect = trailingSlashRedirect;
-    }
-
-    public boolean isLegacyHeadHandling() {
-        return legacyHeadHandling;
-    }
-
-    protected void setLegacyHeadHandling(boolean legacyHeadHandling) {
-        this.legacyHeadHandling = legacyHeadHandling;
-    }
-
-    @Override
-    public boolean isProxyAddressForwarding() {
-        return proxyAddressForwarding;
-    }
-
-    @Override
-    public void setProxyAddressForwarding(boolean proxyAddressForwarding) {
-        this.proxyAddressForwarding = proxyAddressForwarding;
-    }
-
     @Override
     protected void afterContextLoaded() throws Exception {
         super.afterContextLoaded();
@@ -170,55 +126,23 @@ public abstract class AbstractServletWebService extends DefaultCoreService imple
     }
 
     @Override
-    protected void configure(@NonNull AspectranConfig aspectranConfig) {
-        if (!isDerived()) {
-            if (getBasePath() == null) {
-                setBasePath(servletContext.getRealPath("/"));
-            }
-            super.configure(aspectranConfig);
+    public void configure(@NonNull AspectranConfig aspectranConfig) {
+        if (!isDerived() && getBasePath() == null) {
+            setBasePath(servletContext.getRealPath("/"));
         }
-
-        List<WebConfig> webConfigList = new ArrayList<>();
-        if (aspectranConfig.hasWebConfig()) {
-            webConfigList.add(aspectranConfig.getWebConfig());
-        }
-        for (CoreService parentService = getParentService(); parentService != null;
-             parentService = parentService.getParentService()) {
-            webConfigList.addFirst(parentService.getAspectranConfig().getWebConfig());
-        }
-        for (WebConfig webConfig : webConfigList) {
-            configure(webConfig);
-        }
-
+        super.configure(aspectranConfig);
         if (getParentService() != null && isDerived()) {
             ClassLoader parentClassLoader = getParentService().getActivityContext().getClassLoader();
             setServiceClassLoader(new WebServiceClassLoader(parentClassLoader));
         }
     }
 
-    private void configure(@NonNull WebConfig webConfig) {
-        setUriDecoding(webConfig.getUriDecoding());
-
+    @Override
+    public void configure(@NonNull WebConfig webConfig) {
+        super.configure(webConfig);
         String defaultServletName = webConfig.getDefaultServletName();
         if (defaultServletName != null) {
             this.defaultServletHttpRequestHandler.setDefaultServletName(defaultServletName);
-        }
-
-        if (webConfig.hasTrailingSlashRedirect()) {
-            setTrailingSlashRedirect(webConfig.isTrailingSlashRedirect());
-        }
-
-        if (webConfig.hasLegacyHeadHandling()) {
-            setLegacyHeadHandling(webConfig.isLegacyHeadHandling());
-        }
-
-        if (webConfig.hasProxyAddressForwarding()) {
-            setProxyAddressForwarding(webConfig.isProxyAddressForwarding());
-        }
-
-        AcceptableConfig acceptableConfig = webConfig.getAcceptableConfig();
-        if (acceptableConfig != null) {
-            setRequestAcceptor(new RequestAcceptor(acceptableConfig));
         }
     }
 

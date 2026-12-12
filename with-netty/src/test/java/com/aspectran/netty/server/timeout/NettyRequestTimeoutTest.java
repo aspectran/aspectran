@@ -33,7 +33,7 @@ import com.aspectran.embed.service.EmbeddedAspectran;
 import com.aspectran.netty.server.DefaultNettyServer;
 import com.aspectran.netty.server.NettyListenerConfig;
 import com.aspectran.utils.ResourceUtils;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

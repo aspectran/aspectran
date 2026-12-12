@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.aspectran.web.activity.response.sse;
+package com.aspectran.web.sse;
 
 import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.activity.response.stream.StreamingResponder;
@@ -29,7 +29,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -50,33 +49,45 @@ public class SseEmitter implements StreamingResponder {
      */
     public static final String TEXT_EVENT_STREAM = MediaType.TEXT_EVENT_STREAM_VALUE;
 
+    /**
+     * The standard HTTP request header used by SSE clients when reconnecting
+     * to indicate the last received event ID ({@code Last-Event-ID}).
+     */
+    public static final String LAST_EVENT_ID_HEADER = "Last-Event-ID";
+
+    private static final byte[] DEFAULT_HEARTBEAT_FRAME = ":\n\n".getBytes(StandardCharsets.UTF_8);
+
     private final Long timeout;
 
     private final Object lock = new Object();
 
     private final List<byte[]> earlySendAttempts = new ArrayList<>();
 
-    private final AtomicBoolean timeoutNotified = new AtomicBoolean(false);
+    private final List<Runnable> timeoutCallbacks = new ArrayList<>();
 
-    private final AtomicBoolean errorNotified = new AtomicBoolean(false);
+    private final List<Consumer<Throwable>> errorCallbacks = new ArrayList<>();
 
-    private final AtomicBoolean completionNotified = new AtomicBoolean(false);
+    private final List<Runnable> completionCallbacks = new ArrayList<>();
 
     private StringifyContext stringifyContext;
 
-    private ResponseStream stream;
+    private volatile ResponseStream stream;
 
-    private boolean complete;
+    private volatile boolean complete;
 
     private boolean timedOut;
 
     private Throwable failure;
 
-    private Runnable timeoutCallback;
+    private boolean timeoutNotified;
 
-    private Consumer<Throwable> errorCallback;
+    private boolean errorNotified;
 
-    private Runnable completionCallback;
+    private boolean completionNotified;
+
+    private volatile boolean heartbeatEnabled = true;
+
+    private volatile long lastSentTimeNanos = System.nanoTime();
 
     /**
      * Creates a new {@code SseEmitter} using the server's default timeout.
@@ -98,6 +109,49 @@ public class SseEmitter implements StreamingResponder {
     @Nullable
     public Long getTimeout() {
         return timeout;
+    }
+
+    /**
+     * Returns whether this emitter has been bound to an underlying {@link ResponseStream}
+     * and has not yet completed.
+     * @return {@code true} if initialized and active; {@code false} otherwise
+     */
+    public boolean isInitialized() {
+        return (stream != null && !complete);
+    }
+
+    /**
+     * Returns whether this emitter has completed (normally, with an error,
+     * due to timeout, or on client disconnection).
+     * @return {@code true} if completed; {@code false} otherwise
+     */
+    public boolean isCompleted() {
+        return complete;
+    }
+
+    /**
+     * Returns the {@link System#nanoTime()} timestamp of the most recent stream
+     * initialization or successful write.
+     * @return the last activity timestamp in nanoseconds
+     */
+    public long getLastSentTimeNanos() {
+        return lastSentTimeNanos;
+    }
+
+    /**
+     * Returns whether automatic heartbeat delivery is enabled for this emitter.
+     * @return {@code true} if automatic heartbeats are enabled (default); {@code false} otherwise
+     */
+    public boolean isHeartbeatEnabled() {
+        return heartbeatEnabled;
+    }
+
+    /**
+     * Sets whether automatic heartbeat delivery is enabled for this emitter.
+     * @param heartbeatEnabled {@code true} to enable automatic heartbeats; {@code false} to opt out
+     */
+    public void setHeartbeatEnabled(boolean heartbeatEnabled) {
+        this.heartbeatEnabled = heartbeatEnabled;
     }
 
     /**
@@ -148,6 +202,7 @@ public class SseEmitter implements StreamingResponder {
             } else {
                 earlySendAttempts.clear();
             }
+            this.lastSentTimeNanos = System.nanoTime();
         }
 
         if (pendingFailure != null) {
@@ -193,7 +248,18 @@ public class SseEmitter implements StreamingResponder {
      */
     public void send(@NonNull SseEventBuilder builder) throws IOException {
         Assert.notNull(builder, "builder must not be null");
-        byte[] frame = builder.build();
+        send(builder.build());
+    }
+
+    /**
+     * Sends a pre-encoded SSE event frame.
+     * <p>This allows callers such as {@link SseEmitterGroup} to serialize an event once
+     * and deliver the resulting UTF-8 bytes to multiple emitters.</p>
+     * @param frame the pre-encoded SSE frame bytes
+     * @throws IOException if writing or flushing fails
+     */
+    public void send(byte @NonNull [] frame) throws IOException {
+        Assert.notNull(frame, "frame must not be null");
         if (frame.length == 0) {
             return;
         }
@@ -201,12 +267,13 @@ public class SseEmitter implements StreamingResponder {
         synchronized (lock) {
             Assert.state(!complete, "SseEmitter has already completed");
             if (stream == null) {
-                earlySendAttempts.add(frame);
+                earlySendAttempts.add(frame.clone());
                 return;
             }
             try {
                 stream.write(frame);
                 stream.flush();
+                this.lastSentTimeNanos = System.nanoTime();
             } catch (IOException e) {
                 failure = e;
             }
@@ -215,6 +282,48 @@ public class SseEmitter implements StreamingResponder {
             completeWithError(failure);
             throw failure;
         }
+    }
+
+    /**
+     * Sends a lightweight SSE comment heartbeat frame ({@code :\n\n}) if the stream
+     * has already been initialized and is still open.
+     * <p>Unlike {@link #send(SseEventBuilder)}, this method is a no-op before
+     * {@link #initialize(ResponseStream)} or after completion, returning {@code false}.</p>
+     * @return {@code true} if the heartbeat frame was written and flushed; {@code false} otherwise
+     * @throws IOException if writing or flushing fails
+     */
+    public boolean sendHeartbeat() throws IOException {
+        return sendHeartbeat(DEFAULT_HEARTBEAT_FRAME);
+    }
+
+    /**
+     * Sends a pre-encoded SSE heartbeat frame if the stream has already been
+     * initialized and is still open.
+     * @param frame the pre-encoded SSE frame bytes
+     * @return {@code true} if the heartbeat frame was written and flushed; {@code false} otherwise
+     * @throws IOException if writing or flushing fails
+     */
+    public boolean sendHeartbeat(byte @NonNull [] frame) throws IOException {
+        Assert.notNull(frame, "frame must not be null");
+        if (frame.length == 0) {
+            return false;
+        }
+        IOException failure = null;
+        synchronized (lock) {
+            if (complete || stream == null) {
+                return false;
+            }
+            try {
+                stream.write(frame);
+                stream.flush();
+                this.lastSentTimeNanos = System.nanoTime();
+                return true;
+            } catch (IOException e) {
+                failure = e;
+            }
+        }
+        completeWithError(failure);
+        throw failure;
     }
 
     /**
@@ -259,32 +368,42 @@ public class SseEmitter implements StreamingResponder {
 
     /**
      * Registers a callback to invoke when the stream times out.
+     * <p>Multiple callbacks may be registered; each callback is invoked at most once.</p>
      * @param callback the timeout callback
      */
     public void onTimeout(@NonNull Runnable callback) {
         Assert.notNull(callback, "callback must not be null");
         boolean invokeNow;
         synchronized (lock) {
-            this.timeoutCallback = callback;
-            invokeNow = this.timedOut;
+            if (timedOut) {
+                invokeNow = true;
+            } else {
+                timeoutCallbacks.add(callback);
+                invokeNow = false;
+            }
         }
-        if (invokeNow && timeoutNotified.compareAndSet(false, true)) {
+        if (invokeNow) {
             callback.run();
         }
     }
 
     /**
      * Registers a callback to invoke when an error terminates the stream.
+     * <p>Multiple callbacks may be registered; each callback is invoked at most once.</p>
      * @param callback the error callback
      */
     public void onError(@NonNull Consumer<Throwable> callback) {
         Assert.notNull(callback, "callback must not be null");
         Throwable existingFailure;
         synchronized (lock) {
-            this.errorCallback = callback;
-            existingFailure = this.failure;
+            if (failure != null) {
+                existingFailure = failure;
+            } else {
+                errorCallbacks.add(callback);
+                existingFailure = null;
+            }
         }
-        if (existingFailure != null && errorNotified.compareAndSet(false, true)) {
+        if (existingFailure != null) {
             callback.accept(existingFailure);
         }
     }
@@ -292,16 +411,21 @@ public class SseEmitter implements StreamingResponder {
     /**
      * Registers a callback to invoke when the stream completes for any reason
      * (normal completion, error, timeout, or client disconnection).
+     * <p>Multiple callbacks may be registered; each callback is invoked at most once.</p>
      * @param callback the completion callback
      */
     public void onCompletion(@NonNull Runnable callback) {
         Assert.notNull(callback, "callback must not be null");
-        boolean alreadyCompleted;
+        boolean invokeNow;
         synchronized (lock) {
-            this.completionCallback = callback;
-            alreadyCompleted = this.complete;
+            if (complete) {
+                invokeNow = true;
+            } else {
+                completionCallbacks.add(callback);
+                invokeNow = false;
+            }
         }
-        if (alreadyCompleted && completionNotified.compareAndSet(false, true)) {
+        if (invokeNow) {
             callback.run();
         }
     }
@@ -339,31 +463,46 @@ public class SseEmitter implements StreamingResponder {
     }
 
     private void notifyTimeout() {
-        Runnable callback;
+        List<Runnable> callbacks;
         synchronized (lock) {
-            callback = timeoutCallback;
+            if (timeoutNotified || timeoutCallbacks.isEmpty()) {
+                timeoutNotified = true;
+                return;
+            }
+            timeoutNotified = true;
+            callbacks = new ArrayList<>(timeoutCallbacks);
         }
-        if (callback != null && timeoutNotified.compareAndSet(false, true)) {
+        for (Runnable callback : callbacks) {
             callback.run();
         }
     }
 
     private void notifyError(@NonNull Throwable cause) {
-        Consumer<Throwable> callback;
+        List<Consumer<Throwable>> callbacks;
         synchronized (lock) {
-            callback = errorCallback;
+            if (errorNotified || errorCallbacks.isEmpty()) {
+                errorNotified = true;
+                return;
+            }
+            errorNotified = true;
+            callbacks = new ArrayList<>(errorCallbacks);
         }
-        if (callback != null && errorNotified.compareAndSet(false, true)) {
+        for (Consumer<Throwable> callback : callbacks) {
             callback.accept(cause);
         }
     }
 
     private void notifyCompletion() {
-        Runnable callback;
+        List<Runnable> callbacks;
         synchronized (lock) {
-            callback = completionCallback;
+            if (completionNotified || completionCallbacks.isEmpty()) {
+                completionNotified = true;
+                return;
+            }
+            completionNotified = true;
+            callbacks = new ArrayList<>(completionCallbacks);
         }
-        if (callback != null && completionNotified.compareAndSet(false, true)) {
+        for (Runnable callback : callbacks) {
             callback.run();
         }
     }

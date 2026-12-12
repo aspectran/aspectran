@@ -44,6 +44,13 @@ public interface RequestHandlerFactory {
     ServletContainer getServletContainer();
 
     /**
+     * Prepares any managed web services and long-lived streaming responses for
+     * graceful shutdown before the server waits for active requests to complete.
+     */
+    default void prepareShutdown() {
+    }
+
+    /**
      * Disposes of any resources held by the factory and its created handlers.
      * This is typically called during server shutdown.
      * @throws Exception if an error occurs during disposal

@@ -30,7 +30,7 @@ import com.aspectran.undertow.server.TowOptions;
 import com.aspectran.undertow.server.handler.LightRequestHandlerFactory;
 import com.aspectran.undertow.server.handler.encoding.ContentEncodingPredicates;
 import com.aspectran.undertow.server.handler.encoding.EncodingHandlerWrapper;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
 import io.netty.pkitesting.CertificateBuilder;
 import io.netty.pkitesting.X509Bundle;
 import io.undertow.Undertow;

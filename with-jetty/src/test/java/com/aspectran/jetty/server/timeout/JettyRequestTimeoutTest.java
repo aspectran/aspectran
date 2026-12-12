@@ -33,7 +33,7 @@ import com.aspectran.embed.service.EmbeddedAspectran;
 import com.aspectran.jetty.server.JettyServer;
 import com.aspectran.utils.FileCopyUtils;
 import com.aspectran.utils.ResourceUtils;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
 import org.eclipse.jetty.server.NetworkConnector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

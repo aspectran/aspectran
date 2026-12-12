@@ -23,7 +23,7 @@ import com.aspectran.embed.service.EmbeddedAspectran;
 import com.aspectran.netty.server.DefaultNettyServer;
 import com.aspectran.netty.server.NettyListenerConfig;
 import com.aspectran.utils.ResourceUtils;
-import com.aspectran.web.activity.response.sse.SseEmitter;
+import com.aspectran.web.sse.SseEmitter;
 import io.netty.handler.ssl.ApplicationProtocolConfig;
 import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.SslContext;
