@@ -388,9 +388,14 @@ public abstract class AbstractNettyServer extends AbstractLifeCycle implements N
 
     /**
      * Sets the HTTP connection idle timeout in milliseconds.
-     * <p>If set to a positive value, an {@link io.netty.handler.timeout.IdleStateHandler}
-     * is registered in the HTTP pipeline to close idle connections when no incoming request
+     * <p>If set to a positive value, a
+     * {@link com.aspectran.netty.server.handler.NettyIdleStateHandler} is registered
+     * in the HTTP pipeline to close idle connections when no incoming request
      * is received within this duration.</p>
+     * <p>While a streaming response (such as Server-Sent Events) is active on a connection,
+     * the connection is instead closed when no outbound data has been written within this
+     * duration. Streaming applications should therefore send events or heartbeat frames
+     * at intervals shorter than this timeout.</p>
      * @param idleTimeout the idle timeout in milliseconds
      */
     public void setIdleTimeout(int idleTimeout) {

@@ -43,12 +43,10 @@ import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.ApplicationProtocolNegotiationHandler;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.stream.ChunkedWriteHandler;
-import io.netty.handler.timeout.IdleStateHandler;
 import io.netty.util.AsciiString;
 import org.jspecify.annotations.NonNull;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Netty {@link ChannelInitializer} implementation for configuring the HTTP/1.1 and HTTP/2 pipelines.
@@ -120,7 +118,8 @@ public class NettyChannelInitializer extends ChannelInitializer<SocketChannel> {
      * @param encodingHandler the character encoding handler
      * @param maxContentLength the maximum allowable HTTP request body size in bytes
      * @param contentCompression whether HTTP response content compression (gzip/deflate) is enabled
-     * @param idleTimeout the HTTP connection idle timeout in milliseconds
+     * @param idleTimeout the HTTP connection idle timeout in milliseconds;
+     *      if positive, a {@link NettyIdleStateHandler} is registered on each connection
      * @param proxyAddressForwarding whether forwarded headers (X-Forwarded-*) should be honored
      */
     public NettyChannelInitializer(
@@ -213,7 +212,7 @@ public class NettyChannelInitializer extends ChannelInitializer<SocketChannel> {
             p.addLast(SSL_HANDLER_NAME, sslContext.newHandler(ch.alloc()));
 
             if (idleTimeout > 0) {
-                p.addLast(IDLE_STATE_HANDLER_NAME, new IdleStateHandler(idleTimeout, 0, 0, TimeUnit.MILLISECONDS));
+                p.addLast(IDLE_STATE_HANDLER_NAME, new NettyIdleStateHandler(idleTimeout));
             }
 
             if (isHttp2) {
@@ -224,7 +223,7 @@ public class NettyChannelInitializer extends ChannelInitializer<SocketChannel> {
             }
         } else {
             if (idleTimeout > 0) {
-                p.addLast(IDLE_STATE_HANDLER_NAME, new IdleStateHandler(idleTimeout, 0, 0, TimeUnit.MILLISECONDS));
+                p.addLast(IDLE_STATE_HANDLER_NAME, new NettyIdleStateHandler(idleTimeout));
             }
 
             if (isHttp2) {

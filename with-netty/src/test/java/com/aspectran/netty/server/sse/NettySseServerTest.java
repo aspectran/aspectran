@@ -20,6 +20,7 @@ import com.aspectran.core.component.bean.annotation.Component;
 import com.aspectran.core.component.bean.annotation.RequestToGet;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.embed.service.EmbeddedAspectran;
+import com.aspectran.netty.server.AbstractNettyServer;
 import com.aspectran.netty.server.NettyServer;
 import com.aspectran.utils.ResourceUtils;
 import com.aspectran.web.activity.response.sse.SseEmitter;
@@ -45,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -52,6 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class NettySseServerTest {
+
+    private static final int IDLE_TIMEOUT = 1000;
 
     private EmbeddedAspectran aspectran;
 
@@ -67,6 +71,7 @@ class NettySseServerTest {
 
         aspectran = EmbeddedAspectran.run(aspectranConfig);
         nettyServer = aspectran.getBean("netty.server");
+        ((AbstractNettyServer)nettyServer).setIdleTimeout(IDLE_TIMEOUT);
         nettyServer.start();
         port = nettyServer.getActivePort();
         assertTrue(port > 0);
@@ -149,9 +154,79 @@ class NettySseServerTest {
         assertTrue(controller.completedLatch.await(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    void testSseKeptAliveBeyondIdleTimeoutWithHeartbeat() throws Exception {
+        SseController controller = aspectran.getBean(SseController.class);
+        controller.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/heartbeat"))
+                .GET()
+                .build();
+
+        long started = System.nanoTime();
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        int heartbeats = 0;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.equals(":ping")) {
+                    heartbeats++;
+                } else if (line.equals("data:done")) {
+                    break;
+                }
+            }
+        }
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+        // The stream lasted well beyond the idle timeout although the client sent nothing
+        assertTrue(elapsedMillis > IDLE_TIMEOUT * 2L, "Stream ended too early: " + elapsedMillis + " ms");
+        assertEquals(SseController.HEARTBEAT_COUNT, heartbeats);
+        assertTrue(controller.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void testSseClosedByIdleTimeoutWithoutHeartbeat() throws Exception {
+        SseController controller = aspectran.getBean(SseController.class);
+        controller.reset();
+
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/sse/silent"))
+                .GET()
+                .build();
+
+        long started = System.nanoTime();
+        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            assertEquals("data:hello", reader.readLine());
+            assertEquals("", reader.readLine());
+            // Nothing else is written, so the connection must be closed by writer idle detection
+            try {
+                assertNull(reader.readLine());
+            } catch (IOException e) {
+                // A premature close of a chunked response may also surface as an I/O error
+            }
+        }
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertTrue(elapsedMillis >= IDLE_TIMEOUT - 100, "Closed too early: " + elapsedMillis + " ms");
+
+        // The emitter must be notified of the disconnection
+        assertTrue(controller.completedLatch.await(5, TimeUnit.SECONDS));
+    }
+
     @Component
     @Bean
     public static class SseController {
+
+        static final int HEARTBEAT_COUNT = 8;
 
         volatile CountDownLatch proceedLatch = new CountDownLatch(1);
         volatile CountDownLatch completedLatch = new CountDownLatch(1);
@@ -184,6 +259,33 @@ class NettySseServerTest {
                     emitter.completeWithError(e);
                 }
             });
+            return emitter;
+        }
+
+        @RequestToGet("/sse/heartbeat")
+        public SseEmitter heartbeat() {
+            SseEmitter emitter = new SseEmitter(0L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            Thread.ofVirtual().start(() -> {
+                try {
+                    for (int i = 0; i < HEARTBEAT_COUNT; i++) {
+                        Thread.sleep(IDLE_TIMEOUT / 3);
+                        emitter.send(SseEmitter.event().comment("ping"));
+                    }
+                    emitter.send("done");
+                    emitter.complete();
+                } catch (Exception e) {
+                    emitter.completeWithError(e);
+                }
+            });
+            return emitter;
+        }
+
+        @RequestToGet("/sse/silent")
+        public SseEmitter silent() throws IOException {
+            SseEmitter emitter = new SseEmitter(0L);
+            emitter.onCompletion(() -> completedLatch.countDown());
+            emitter.send("hello");
             return emitter;
         }
 

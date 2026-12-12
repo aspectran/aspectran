@@ -20,6 +20,7 @@ import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.adapter.AbstractResponseAdapter;
 import com.aspectran.core.context.rule.RedirectRule;
 import com.aspectran.netty.activity.NettyActivity;
+import com.aspectran.netty.server.handler.NettyIdleStateHandler;
 import com.aspectran.utils.Assert;
 import com.aspectran.web.support.http.MediaType;
 import com.aspectran.web.support.util.UriUtils;
@@ -399,8 +400,15 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
             }
         }
 
+        // Switch the connection idle policy to writer-idle based detection while streaming,
+        // so that a client that sends nothing after the request is not disconnected
+        NettyIdleStateHandler idleStateHandler = NettyIdleStateHandler.find(ctx.channel());
+        if (idleStateHandler != null) {
+            idleStateHandler.streamOpened();
+        }
+
+        NettyResponseStream stream = new NettyResponseStream(ctx, http2, keepAlive, idleStateHandler);
         ChannelFuture headerFuture = ctx.writeAndFlush(response);
-        NettyResponseStream stream = new NettyResponseStream(ctx, http2, keepAlive);
         headerFuture.addListener(future -> {
             if (!future.isSuccess()) {
                 stream.handleWriteFailure(future.cause());
@@ -456,12 +464,17 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
         private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
 
+        private final NettyIdleStateHandler idleStateHandler;
+
         private volatile ScheduledFuture<?> timeoutFuture;
 
-        private NettyResponseStream(@NonNull ChannelHandlerContext ctx, boolean http2, boolean keepAlive) {
+        private NettyResponseStream(
+                @NonNull ChannelHandlerContext ctx, boolean http2, boolean keepAlive,
+                @Nullable NettyIdleStateHandler idleStateHandler) {
             this.ctx = ctx;
             this.http2 = http2;
             this.keepAlive = keepAlive;
+            this.idleStateHandler = idleStateHandler;
         }
 
         private void scheduleTimeout(long timeoutMillis) {
@@ -582,6 +595,9 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
         private void fireClose() {
             if (closeNotified.compareAndSet(false, true)) {
+                if (idleStateHandler != null) {
+                    idleStateHandler.streamClosed();
+                }
                 for (Runnable callback : closeCallbacks) {
                     callback.run();
                 }
