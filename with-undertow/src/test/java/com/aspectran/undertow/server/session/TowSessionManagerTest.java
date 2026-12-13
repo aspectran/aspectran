@@ -229,18 +229,18 @@ class TowSessionManagerTest {
         DefaultSessionManager coreSessionManager = (DefaultSessionManager) towSessionManager.getSessionManager();
         ManagedSession managed = coreSessionManager.getSession(sessionId);
         assertNotNull(managed);
-        assertTrue(managed.toString().contains("requests=1"), "Expected requests=1 while active: " + managed);
+        assertEquals(1L, managed.getRequests(), () -> "Expected requests=1 while active: " + managed);
 
         towSessionManager.completeActiveSession(exchange2);
-        assertTrue(managed.toString().contains("requests=0"), "Expected requests=0 after completeActiveSession: " + managed);
+        assertEquals(0L, managed.getRequests(), () -> "Expected requests=0 after completeActiveSession: " + managed);
 
         // Subsequent getSession on the same exchange must not re-access the session
         assertNull(towSessionManager.getSession(exchange2, simpleConfig));
-        assertTrue(managed.toString().contains("requests=0"), "Expected requests=0 without re-access: " + managed);
+        assertEquals(0L, managed.getRequests(), () -> "Expected requests=0 without re-access: " + managed);
 
         // Subsequent requestDone on the cached TowSession reference must remain idempotent
         streamingSession.requestDone(exchange2);
-        assertTrue(managed.toString().contains("requests=0"), "Expected requests=0 after duplicate requestDone: " + managed);
+        assertEquals(0L, managed.getRequests(), () -> "Expected requests=0 after duplicate requestDone: " + managed);
     }
 
 }

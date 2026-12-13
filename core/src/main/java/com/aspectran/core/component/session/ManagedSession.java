@@ -301,7 +301,7 @@ public class ManagedSession implements Session {
      * Returns the current number of requests that are active in the Session.
      * @return the number of active requests for this session
      */
-    protected long getRequests() {
+    public long getRequests() {
         try (AutoLock ignored = autoLock.lock()) {
             return requests;
         }

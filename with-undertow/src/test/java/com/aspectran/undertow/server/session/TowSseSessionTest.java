@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -150,8 +151,7 @@ class TowSseSessionTest {
         DefaultSessionManager coreSessionManager = (DefaultSessionManager) towSessionManager.getSessionManager();
         ManagedSession sessionAfterLogin = coreSessionManager.getSession(sessionId);
         assertNotNull(sessionAfterLogin);
-        assertTrue(sessionAfterLogin.toString().contains("requests=0"),
-                "Session should have 0 active requests after login: " + sessionAfterLogin);
+        awaitRequestsZero(sessionAfterLogin, "Session should have 0 active requests after login");
 
         HttpRequest sseReq = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + port + streamPath))
@@ -169,12 +169,8 @@ class TowSseSessionTest {
 
             // Wait briefly for removeCurrentActivity() to finish after flushing initial headers/event
             assertTrue(SessionSseController.activityFinishedLatch.await(5, TimeUnit.SECONDS));
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while (!sessionAfterLogin.toString().contains("requests=0") && System.nanoTime() < deadline) {
-                Thread.sleep(10);
-            }
-            assertTrue(sessionAfterLogin.toString().contains("requests=0"),
-                    "Session must be completed while SSE stream is still open (" + streamPath + "): " + sessionAfterLogin);
+            awaitRequestsZero(sessionAfterLogin,
+                    "Session must be completed while SSE stream is still open (" + streamPath + ")");
 
             // Regular request while SSE stream is open should increment to 1 and return to 0
             HttpRequest pingReq = HttpRequest.newBuilder()
@@ -184,8 +180,8 @@ class TowSseSessionTest {
             HttpResponse<String> pingRes = client.send(pingReq, HttpResponse.BodyHandlers.ofString());
             assertEquals(200, pingRes.statusCode());
             assertEquals("alice", pingRes.body().trim());
-            assertTrue(sessionAfterLogin.toString().contains("requests=0"),
-                    "Session should return to requests=0 after ping (" + streamPath + "): " + sessionAfterLogin);
+            awaitRequestsZero(sessionAfterLogin,
+                    "Session should return to requests=0 after ping (" + streamPath + ")");
 
             // Now complete the SSE emitter and verify no double-complete or re-access occurs
             SseEmitter emitter = SessionSseController.lastEmitter.get();
@@ -195,14 +191,22 @@ class TowSseSessionTest {
 
             assertEquals("data:bye", reader.readLine());
             assertEquals("", reader.readLine());
-            assertEquals(null, reader.readLine());
+            assertNull(reader.readLine());
             assertTrue(SessionSseController.completedLatch.await(5, TimeUnit.SECONDS));
         }
 
         // Allow exchange completion listener to settle and confirm requests remains 0
         Thread.sleep(50);
-        assertTrue(sessionAfterLogin.toString().contains("requests=0"),
-                "Session requests must remain 0 after SSE closed (" + streamPath + "): " + sessionAfterLogin);
+        assertEquals(0L, sessionAfterLogin.getRequests(),
+                () -> "Session requests must remain 0 after SSE closed (" + streamPath + "): " + sessionAfterLogin);
+    }
+
+    private void awaitRequestsZero(ManagedSession session, String message) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (session.getRequests() > 0L && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertEquals(0L, session.getRequests(), () -> message + ": " + session);
     }
 
     private EmbeddedAspectran createAspectran() throws Exception {
