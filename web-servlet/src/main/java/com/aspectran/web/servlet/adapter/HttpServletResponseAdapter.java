@@ -30,22 +30,15 @@ import com.aspectran.web.servlet.activity.ServletWebActivity;
 import com.aspectran.web.sse.SseEmitter;
 import com.aspectran.web.support.util.WebUtils;
 import jakarta.servlet.AsyncContext;
-import jakarta.servlet.AsyncEvent;
-import jakarta.servlet.AsyncListener;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Writer;
 import java.util.Collection;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 
 /**
  * An adapter that wraps a {@link jakarta.servlet.http.HttpServletResponse},
@@ -275,27 +268,7 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
         response.flushBuffer();
 
         ServletResponseStream stream = new ServletResponseStream(asyncContext, servletOutputStream);
-        asyncContext.addListener(new AsyncListener() {
-            @Override
-            public void onComplete(AsyncEvent event) {
-                stream.handleClose();
-            }
-
-            @Override
-            public void onTimeout(AsyncEvent event) {
-                stream.handleTimeout();
-            }
-
-            @Override
-            public void onError(AsyncEvent event) {
-                stream.handleError(event.getThrowable());
-            }
-
-            @Override
-            public void onStartAsync(AsyncEvent event) {
-                // no-op
-            }
-        });
+        stream.attachAsyncListener();
         if (activity instanceof ServletWebActivity servletWebActivity) {
             servletWebActivity.getWebService().registerResponseStream(stream);
         }
@@ -350,145 +323,6 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
                 }
             }
         }
-    }
-
-    private static final class ServletResponseStream implements ResponseStream {
-
-        private final AsyncContext asyncContext;
-
-        private final ServletOutputStream outputStream;
-
-        private final Object writeLock = new Object();
-
-        private final AtomicBoolean open = new AtomicBoolean(true);
-
-        private final AtomicBoolean closeNotified = new AtomicBoolean(false);
-
-        private final List<Runnable> closeCallbacks = new CopyOnWriteArrayList<>();
-
-        private final List<Runnable> timeoutCallbacks = new CopyOnWriteArrayList<>();
-
-        private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
-
-        private ServletResponseStream(@NonNull AsyncContext asyncContext, @NonNull ServletOutputStream outputStream) {
-            this.asyncContext = asyncContext;
-            this.outputStream = outputStream;
-        }
-
-        @Override
-        public void write(byte[] data) throws IOException {
-            if (data == null || data.length == 0) {
-                return;
-            }
-            synchronized (writeLock) {
-                if (!open.get()) {
-                    throw new IOException("Response stream is closed");
-                }
-                outputStream.write(data);
-            }
-        }
-
-        @Override
-        public void flush() throws IOException {
-            synchronized (writeLock) {
-                if (!open.get()) {
-                    throw new IOException("Response stream is closed");
-                }
-                outputStream.flush();
-            }
-        }
-
-        @Override
-        public void complete() {
-            if (open.compareAndSet(true, false)) {
-                try {
-                    asyncContext.complete();
-                } catch (IllegalStateException ignored) {
-                    // AsyncContext may already be completed or dispatched
-                }
-                fireClose();
-            }
-        }
-
-        @Override
-        public void completeWithError(Throwable cause) {
-            if (open.compareAndSet(true, false)) {
-                fireError(cause);
-                try {
-                    asyncContext.complete();
-                } catch (IllegalStateException ignored) {
-                    // AsyncContext may already be completed or dispatched
-                }
-                fireClose();
-            }
-        }
-
-        @Override
-        public boolean isOpen() {
-            return open.get();
-        }
-
-        @Override
-        public void onClose(Runnable callback) {
-            if (callback != null) {
-                closeCallbacks.add(callback);
-            }
-        }
-
-        @Override
-        public void onTimeout(Runnable callback) {
-            if (callback != null) {
-                timeoutCallbacks.add(callback);
-            }
-        }
-
-        @Override
-        public void onError(Consumer<Throwable> callback) {
-            if (callback != null) {
-                errorCallbacks.add(callback);
-            }
-        }
-
-        private void handleTimeout() {
-            for (Runnable callback : timeoutCallbacks) {
-                callback.run();
-            }
-            complete();
-        }
-
-        private void handleError(Throwable cause) {
-            if (open.compareAndSet(true, false)) {
-                fireError(cause);
-                try {
-                    asyncContext.complete();
-                } catch (IllegalStateException ignored) {
-                    // AsyncContext may already be completed or dispatched
-                }
-                fireClose();
-            }
-        }
-
-        private void handleClose() {
-            open.set(false);
-            fireClose();
-        }
-
-        private void fireError(Throwable cause) {
-            if (cause != null) {
-                for (Consumer<Throwable> callback : errorCallbacks) {
-                    callback.accept(cause);
-                }
-            }
-        }
-
-        private void fireClose() {
-            if (closeNotified.compareAndSet(false, true)) {
-                for (Runnable callback : closeCallbacks) {
-                    callback.run();
-                }
-            }
-        }
-
     }
 
 }

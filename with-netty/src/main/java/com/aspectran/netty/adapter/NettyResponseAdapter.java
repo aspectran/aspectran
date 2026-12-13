@@ -34,7 +34,6 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
-import io.netty.handler.codec.http.DefaultHttpContent;
 import io.netty.handler.codec.http.DefaultHttpHeaders;
 import io.netty.handler.codec.http.DefaultHttpResponse;
 import io.netty.handler.codec.http.FullHttpRequest;
@@ -46,10 +45,7 @@ import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpUtil;
-import io.netty.handler.codec.http.LastHttpContent;
 import io.netty.handler.codec.http2.Http2StreamChannel;
-import io.netty.util.concurrent.ScheduledFuture;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -58,11 +54,7 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -449,18 +441,10 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
 
         NettyResponseStream stream = new NettyResponseStream(ctx, http2, keepAlive, idleStateHandler);
         ChannelFuture headerFuture = ctx.writeAndFlush(response);
-        headerFuture.addListener(future -> {
-            if (!future.isSuccess()) {
-                stream.handleWriteFailure(future.cause());
-            }
-        });
-        ctx.channel().closeFuture().addListener(future -> stream.handleClose());
         if (timeout == null) {
             timeout = activity.getNettyService().getSseEmitterRegistry().getDefaultTimeout();
         }
-        if (timeout != null && timeout > 0L) {
-            stream.scheduleTimeout(timeout);
-        }
+        stream.start(headerFuture, timeout);
         activity.getNettyService().registerResponseStream(stream);
         this.responseStream = stream;
         return stream;
@@ -495,166 +479,6 @@ public class NettyResponseAdapter extends AbstractResponseAdapter {
         NONE,
         STREAM,
         WRITER
-    }
-
-    private static final class NettyResponseStream implements ResponseStream {
-
-        private final ChannelHandlerContext ctx;
-
-        private final boolean http2;
-
-        private final boolean keepAlive;
-
-        private final AtomicBoolean open = new AtomicBoolean(true);
-
-        private final AtomicBoolean closeNotified = new AtomicBoolean(false);
-
-        private final List<Runnable> closeCallbacks = new CopyOnWriteArrayList<>();
-
-        private final List<Runnable> timeoutCallbacks = new CopyOnWriteArrayList<>();
-
-        private final List<Consumer<Throwable>> errorCallbacks = new CopyOnWriteArrayList<>();
-
-        private final NettyIdleStateHandler idleStateHandler;
-
-        private volatile ScheduledFuture<?> timeoutFuture;
-
-        private NettyResponseStream(
-                @NonNull ChannelHandlerContext ctx, boolean http2, boolean keepAlive,
-                @Nullable NettyIdleStateHandler idleStateHandler) {
-            this.ctx = ctx;
-            this.http2 = http2;
-            this.keepAlive = keepAlive;
-            this.idleStateHandler = idleStateHandler;
-        }
-
-        private void scheduleTimeout(long timeoutMillis) {
-            this.timeoutFuture = ctx.executor().schedule(
-                    this::handleTimeout, timeoutMillis, TimeUnit.MILLISECONDS);
-        }
-
-        private void cancelTimeout() {
-            ScheduledFuture<?> future = this.timeoutFuture;
-            if (future != null) {
-                future.cancel(false);
-            }
-        }
-
-        @Override
-        public void write(byte[] data) throws IOException {
-            if (data == null || data.length == 0) {
-                return;
-            }
-            if (!open.get() || !ctx.channel().isActive()) {
-                throw new IOException("Response stream is closed");
-            }
-            ByteBuf buf = ctx.alloc().buffer(data.length);
-            buf.writeBytes(data);
-            ChannelFuture future = ctx.writeAndFlush(new DefaultHttpContent(buf));
-            future.addListener(f -> {
-                if (!f.isSuccess()) {
-                    handleWriteFailure(f.cause());
-                }
-            });
-        }
-
-        @Override
-        public void flush() throws IOException {
-            if (!open.get() || !ctx.channel().isActive()) {
-                throw new IOException("Response stream is closed");
-            }
-            ctx.flush();
-        }
-
-        @Override
-        public void complete() {
-            if (open.compareAndSet(true, false)) {
-                cancelTimeout();
-                ChannelFuture future = ctx.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT);
-                if (!http2 && !keepAlive) {
-                    future.addListener(ChannelFutureListener.CLOSE);
-                }
-                fireClose();
-            }
-        }
-
-        @Override
-        public void completeWithError(Throwable cause) {
-            if (open.compareAndSet(true, false)) {
-                cancelTimeout();
-                fireError(cause);
-                ctx.close();
-                fireClose();
-            }
-        }
-
-        @Override
-        public boolean isOpen() {
-            return open.get() && ctx.channel().isActive();
-        }
-
-        @Override
-        public void onClose(Runnable callback) {
-            if (callback != null) {
-                closeCallbacks.add(callback);
-            }
-        }
-
-        @Override
-        public void onTimeout(Runnable callback) {
-            if (callback != null) {
-                timeoutCallbacks.add(callback);
-            }
-        }
-
-        @Override
-        public void onError(Consumer<Throwable> callback) {
-            if (callback != null) {
-                errorCallbacks.add(callback);
-            }
-        }
-
-        private void handleTimeout() {
-            for (Runnable callback : timeoutCallbacks) {
-                callback.run();
-            }
-            complete();
-        }
-
-        private void handleWriteFailure(Throwable cause) {
-            if (open.compareAndSet(true, false)) {
-                cancelTimeout();
-                fireError(cause);
-                ctx.close();
-                fireClose();
-            }
-        }
-
-        private void handleClose() {
-            open.set(false);
-            cancelTimeout();
-            fireClose();
-        }
-
-        private void fireError(Throwable cause) {
-            if (cause != null) {
-                for (Consumer<Throwable> callback : errorCallbacks) {
-                    callback.accept(cause);
-                }
-            }
-        }
-
-        private void fireClose() {
-            if (closeNotified.compareAndSet(false, true)) {
-                if (idleStateHandler != null) {
-                    idleStateHandler.streamClosed();
-                }
-                for (Runnable callback : closeCallbacks) {
-                    callback.run();
-                }
-            }
-        }
-
     }
 
 }
