@@ -19,7 +19,9 @@ import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.activity.response.stream.StreamingResponder;
 import com.aspectran.core.adapter.ResponseAdapter;
 import com.aspectran.utils.Assert;
+import com.aspectran.utils.ObjectUtils;
 import com.aspectran.utils.StringifyContext;
+import com.aspectran.utils.ToStringBuilder;
 import com.aspectran.web.support.http.HttpHeaders;
 import com.aspectran.web.support.http.MediaType;
 import org.jspecify.annotations.NonNull;
@@ -532,7 +534,10 @@ public class SseEmitter implements StreamingResponder {
 
     @Override
     public String toString() {
-        return "SseEmitter [timeout=" + timeout + "]";
+        ToStringBuilder tsb = new ToStringBuilder(ObjectUtils.simpleIdentityToString(this));
+        tsb.append("timeout", timeout);
+        tsb.append("completed", complete);
+        return tsb.toString();
     }
 
     /**

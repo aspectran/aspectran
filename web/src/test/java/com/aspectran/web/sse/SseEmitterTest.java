@@ -17,6 +17,7 @@ package com.aspectran.web.sse;
 
 import com.aspectran.core.activity.response.stream.ResponseStream;
 import com.aspectran.core.adapter.DefaultResponseAdapter;
+import com.aspectran.utils.ObjectUtils;
 import com.aspectran.utils.StringifyContext;
 import com.aspectran.web.support.http.HttpHeaders;
 import com.aspectran.web.support.http.MediaType;
@@ -301,6 +302,21 @@ class SseEmitterTest {
                 "id:1\nevent:custom\ndata:{\"name\":\"aspectran\"}\n\n" +
                 "event:builder\ndata:{\"name\":\"aspectran\"}\n\n",
                 stream.content());
+    }
+
+    @Test
+    void testToStringFormat() {
+        SseEmitter defaultEmitter = new SseEmitter();
+        assertEquals(ObjectUtils.simpleIdentityToString(defaultEmitter) + " {}",
+                defaultEmitter.toString());
+
+        SseEmitter emitter = new SseEmitter(0L);
+        assertEquals(ObjectUtils.simpleIdentityToString(emitter) + " {timeout=0}",
+                emitter.toString());
+
+        emitter.complete();
+        assertEquals(ObjectUtils.simpleIdentityToString(emitter) + " {timeout=0, completed=true}",
+                emitter.toString());
     }
 
     private static class RecordingResponseAdapter extends DefaultResponseAdapter {

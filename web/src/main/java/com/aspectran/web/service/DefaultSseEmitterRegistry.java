@@ -494,7 +494,7 @@ public class DefaultSseEmitterRegistry extends AbstractLifeCycle implements SseE
             emitter.sendHeartbeat(frame);
         } catch (IOException | IllegalStateException e) {
             if (logger.isDebugEnabled()) {
-                logger.debug("Removing SSE emitter {} after heartbeat failure: {}", emitter, e.getMessage());
+                logger.debug("Removing {} after heartbeat failure: {}", emitter, e.getMessage());
             }
             unregister(emitter);
         }
@@ -521,7 +521,7 @@ public class DefaultSseEmitterRegistry extends AbstractLifeCycle implements SseE
                 emitter.complete();
             } catch (Exception e) {
                 if (logger.isDebugEnabled()) {
-                    logger.debug("Failed to complete SSE emitter {}: {}", emitter, e.getMessage());
+                    logger.debug("Failed to complete {}: {}", emitter, e.getMessage());
                 }
             }
         }

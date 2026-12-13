@@ -519,7 +519,7 @@ public class SseEmitterGroup<K> {
                 sent++;
             } catch (IOException | IllegalStateException e) {
                 if (logger.isDebugEnabled()) {
-                    logger.debug("Failed to deliver SSE event to emitter {}: {}", emitter, e.getMessage());
+                    logger.debug("Failed to deliver SSE event to {}: {}", emitter, e.getMessage());
                 }
             }
         }
@@ -532,7 +532,7 @@ public class SseEmitterGroup<K> {
                 emitter.complete();
             } catch (Exception e) {
                 if (logger.isDebugEnabled()) {
-                    logger.debug("Failed to complete SSE emitter {}: {}", emitter, e.getMessage());
+                    logger.debug("Failed to complete {}: {}", emitter, e.getMessage());
                 }
             }
         }
