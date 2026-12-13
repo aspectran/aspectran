@@ -14,6 +14,7 @@
     <logger name="com.aspectran" level="debug"/>
     <logger name="com.aspectran.jetty" level="debug"/>
     <logger name="org.eclipse.jetty" level="info"/>
+    <logger name="org.eclipse.jetty.session.ManagedSession" level="debug"/>
     <logger name="org.eclipse.jetty.ee11.webapp.WebAppClassLoader" level="info"/>
 
     <!-- Jetty Access Logging -->

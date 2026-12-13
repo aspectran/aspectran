@@ -34,6 +34,8 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -49,6 +51,8 @@ import java.util.Collection;
  * @since 2011. 3. 13.
  */
 public class HttpServletResponseAdapter extends AbstractResponseAdapter {
+
+    private static final Logger logger = LoggerFactory.getLogger(HttpServletResponseAdapter.class);
 
     private final Activity activity;
 
@@ -256,11 +260,25 @@ public class HttpServletResponseAdapter extends AbstractResponseAdapter {
         final AsyncContext asyncContext;
         if (request.isAsyncStarted()) {
             asyncContext = request.getAsyncContext();
+            if (timeout != null) {
+                try {
+                    asyncContext.setTimeout(timeout);
+                } catch (IllegalStateException ex) {
+                    // AsyncContext was already started and returned to the container
+                    // (e.g., async=true or an external filter); its previously configured
+                    // timeout takes precedence, and if none was set upfront, SseEmitter's
+                    // timeout cannot be applied after the initial dispatch has returned.
+                    if (logger.isDebugEnabled()) {
+                        logger.debug("Cannot apply streaming timeout ({} ms) to already-started AsyncContext: {}",
+                                timeout, ex.getMessage());
+                    }
+                }
+            }
         } else {
             asyncContext = request.startAsync();
-        }
-        if (timeout != null) {
-            asyncContext.setTimeout(timeout);
+            if (timeout != null) {
+                asyncContext.setTimeout(timeout);
+            }
         }
 
         HttpServletResponse response = getHttpServletResponse();

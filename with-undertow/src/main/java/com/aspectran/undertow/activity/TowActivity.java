@@ -26,6 +26,7 @@ import com.aspectran.core.context.rule.type.MethodType;
 import com.aspectran.undertow.adapter.TowRequestAdapter;
 import com.aspectran.undertow.adapter.TowResponseAdapter;
 import com.aspectran.undertow.adapter.TowSessionAdapter;
+import com.aspectran.undertow.server.session.TowSessionManager;
 import com.aspectran.undertow.service.TowService;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.StringUtils;
@@ -319,6 +320,17 @@ public class TowActivity extends CoreActivity {
         }
 
         super.parseRequest();
+    }
+
+    @Override
+    protected void removeCurrentActivity() {
+        if (isOriginalActivity() && isStreaming()) {
+            SessionManager sessionManager = exchange.getAttachment(SessionManager.ATTACHMENT_KEY);
+            if (sessionManager instanceof TowSessionManager towSessionManager) {
+                towSessionManager.completeActiveSession(exchange);
+            }
+        }
+        super.removeCurrentActivity();
     }
 
 }

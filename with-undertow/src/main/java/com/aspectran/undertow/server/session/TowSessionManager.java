@@ -51,6 +51,8 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
 
     private final AttachmentKey<TowSession> ACTIVE_SESSION = AttachmentKey.create(TowSession.class);
 
+    private final AttachmentKey<Boolean> SESSION_COMPLETED = AttachmentKey.create(Boolean.class);
+
     private final DefaultSessionManager sessionManager = new DefaultSessionManager();
 
     private final Map<SessionListener, TowSessionListener> sessionListenerMappings = new ConcurrentHashMap<>();
@@ -202,6 +204,9 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
             TowSession activeSession = exchange.getAttachment(ACTIVE_SESSION);
             if (activeSession != null) {
                 return (!activeSession.isInvalid() ? activeSession : null);
+            }
+            if (Boolean.TRUE.equals(exchange.getAttachment(SESSION_COMPLETED))) {
+                return null;
             }
         }
 
@@ -375,6 +380,22 @@ public class TowSessionManager implements ActivityContextAware, DisposableBean, 
                 sessionConfig.clearSession(exchange, sessionId);
             }
             exchange.removeAttachment(ACTIVE_SESSION);
+        }
+    }
+
+    /**
+     * Completes the active session attached to the given exchange, if any, and marks
+     * the exchange so that subsequent completion listeners do not re-access the session.
+     * @param exchange the HTTP server exchange
+     */
+    public void completeActiveSession(@Nullable HttpServerExchange exchange) {
+        if (exchange == null) {
+            return;
+        }
+        exchange.putAttachment(SESSION_COMPLETED, Boolean.TRUE);
+        TowSession activeSession = exchange.getAttachment(ACTIVE_SESSION);
+        if (activeSession != null) {
+            activeSession.requestDone(exchange);
         }
     }
 

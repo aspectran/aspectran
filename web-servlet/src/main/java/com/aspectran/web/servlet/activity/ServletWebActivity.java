@@ -32,15 +32,18 @@ import com.aspectran.web.service.WebService;
 import com.aspectran.web.servlet.adapter.HttpServletRequestAdapter;
 import com.aspectran.web.servlet.adapter.HttpServletResponseAdapter;
 import com.aspectran.web.servlet.adapter.HttpSessionAdapter;
+import com.aspectran.web.servlet.service.ServletWebService;
 import com.aspectran.web.support.http.HttpHeaders;
 import com.aspectran.web.support.http.MediaType;
 import com.aspectran.web.support.util.WebUtils;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.io.UnsupportedEncodingException;
+import java.util.function.Consumer;
 
 import static com.aspectran.web.activity.request.WebRequestBodyParser.MAX_REQUEST_SIZE_SETTING_NAME;
 
@@ -317,6 +320,28 @@ public class ServletWebActivity extends CoreActivity {
             }
         }
         return super.isHeaderAcceptable(headerRule);
+    }
+
+    @Override
+    protected void removeCurrentActivity() {
+        if (isOriginalActivity() && isStreaming()) {
+            completeStreamingSession();
+        }
+        super.removeCurrentActivity();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void completeStreamingSession() {
+        ServletContext servletContext = request.getServletContext();
+        if (servletContext == null && webService instanceof ServletWebService servletWebService) {
+            servletContext = servletWebService.getServletContext();
+        }
+        if (servletContext != null) {
+            Object attr = servletContext.getAttribute(ServletWebService.STREAMING_SESSION_COMPLETER_ATTR_NAME);
+            if (attr instanceof Consumer<?> completer) {
+                ((Consumer<HttpServletRequest>)completer).accept(request);
+            }
+        }
     }
 
 }

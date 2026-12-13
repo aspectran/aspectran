@@ -32,6 +32,7 @@ import com.aspectran.web.servlet.service.DefaultServletWebService;
 import com.aspectran.web.servlet.service.DefaultServletWebServiceBuilder;
 import com.aspectran.web.servlet.service.ServletWebService;
 import io.undertow.server.HttpHandler;
+import io.undertow.server.HttpServerExchange;
 import io.undertow.server.handlers.PathHandler;
 import io.undertow.server.handlers.resource.ResourceManager;
 import io.undertow.server.session.SessionConfig;
@@ -41,11 +42,17 @@ import io.undertow.servlet.api.DeploymentInfo;
 import io.undertow.servlet.api.DeploymentManager;
 import io.undertow.servlet.api.ServletContainer;
 import io.undertow.servlet.core.ServletContainerImpl;
+import io.undertow.servlet.spec.HttpServletRequestImpl;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletRequestWrapper;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * A factory for creating a root {@link HttpHandler} that manages a full servlet environment.
@@ -203,8 +210,10 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
                 DeploymentManager manager = managers[i];
                 ServletContext servletContext = manager.getDeployment().getServletContext();
                 DefaultServletWebService rootWebService = createRootWebService(servletContext);
-                if (towServletContext.getTowSessionManager() != null) {
-                    towServletContext.getTowSessionManager().start(); // for lazy stop
+                TowSessionManager towSessionManager = towServletContext.getTowSessionManager();
+                if (towSessionManager != null) {
+                    towSessionManager.start(); // for lazy stop
+                    bindStreamingSessionCompleter(servletContext, towSessionManager);
                 } else {
                     rootWebService.setSessionAdaptable(false);
                 }
@@ -305,6 +314,30 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
             rootWebService.start();
         }
         return rootWebService;
+    }
+
+    private void bindStreamingSessionCompleter(
+            @NonNull ServletContext servletContext,
+            @NonNull TowSessionManager towSessionManager) {
+        Consumer<HttpServletRequest> completer = request -> {
+            HttpServerExchange exchange = unwrapExchange(request);
+            if (exchange != null) {
+                towSessionManager.completeActiveSession(exchange);
+            }
+        };
+        servletContext.setAttribute(ServletWebService.STREAMING_SESSION_COMPLETER_ATTR_NAME, completer);
+    }
+
+    @Nullable
+    private static HttpServerExchange unwrapExchange(@Nullable ServletRequest request) {
+        ServletRequest current = request;
+        while (current instanceof ServletRequestWrapper wrapper) {
+            current = wrapper.getRequest();
+        }
+        if (current instanceof HttpServletRequestImpl httpServletRequest) {
+            return httpServletRequest.getExchange();
+        }
+        return null;
     }
 
     /**

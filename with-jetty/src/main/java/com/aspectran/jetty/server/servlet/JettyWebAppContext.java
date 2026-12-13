@@ -18,12 +18,15 @@ package com.aspectran.jetty.server.servlet;
 import com.aspectran.core.component.bean.aware.ActivityContextAware;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.service.CoreService;
+import com.aspectran.jetty.server.session.JettySessionHandler;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.web.servlet.service.DefaultServletWebService;
 import com.aspectran.web.servlet.service.DefaultServletWebServiceBuilder;
+import com.aspectran.web.servlet.service.ServletWebService;
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletContainerInitializer;
+import jakarta.servlet.http.HttpServletRequest;
 import org.eclipse.jetty.ee.webapp.WebAppClassLoader;
 import org.eclipse.jetty.ee11.servlet.ErrorPageErrorHandler;
 import org.eclipse.jetty.ee11.servlet.ServletMapping;
@@ -48,6 +51,7 @@ import java.util.Arrays;
 import java.util.EventListener;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import static com.aspectran.utils.ResourceUtils.CLASSPATH_URL_PREFIX;
 
@@ -319,6 +323,10 @@ public class JettyWebAppContext extends WebAppContext implements ActivityContext
         // Create a root web service
         CoreService masterService = getActivityContext().getMasterService();
         rootWebService = DefaultServletWebServiceBuilder.build(getServletContext(), masterService);
+        if (getSessionHandler() instanceof JettySessionHandler jettySessionHandler) {
+            Consumer<HttpServletRequest> completer = jettySessionHandler::completeActiveSession;
+            getServletContext().setAttribute(ServletWebService.STREAMING_SESSION_COMPLETER_ATTR_NAME, completer);
+        }
         if (rootWebService.isOrphan()) {
             server.addEventListener(new LifeCycle.Listener() {
                 @Override

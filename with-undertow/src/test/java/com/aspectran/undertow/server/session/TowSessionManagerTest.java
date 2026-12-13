@@ -15,6 +15,8 @@
  */
 package com.aspectran.undertow.server.session;
 
+import com.aspectran.core.component.session.DefaultSessionManager;
+import com.aspectran.core.component.session.ManagedSession;
 import io.undertow.server.HttpServerExchange;
 import io.undertow.server.session.Session;
 import io.undertow.server.session.SessionConfig;
@@ -75,7 +77,7 @@ class TowSessionManagerTest {
     @Test
     void testSessionReferenceAccessOutsideRequestScope() {
         String sessionId = towSessionManager.createSessionId();
-        var managedSession = ((com.aspectran.core.component.session.DefaultSessionManager) towSessionManager.getSessionManager())
+        var managedSession = towSessionManager.getSessionManager()
                 .createSession(sessionId);
         // Simulate end of initial HTTP request that created the session
         managedSession.complete();
@@ -181,6 +183,64 @@ class TowSessionManagerTest {
         assertNotNull(recreated);
         assertSame(recreated, towSessionManager.getSession(exchange2, simpleConfig));
         recreated.requestDone(exchange2);
+    }
+
+    @Test
+    void testCompleteActiveSessionPreventsReaccess() throws Exception {
+        SessionConfig simpleConfig = new SessionConfig() {
+            private String currentId;
+
+            @Override
+            public void setSessionId(HttpServerExchange exchange, String sessionId) {
+                this.currentId = sessionId;
+            }
+
+            @Override
+            public void clearSession(HttpServerExchange exchange, String sessionId) {
+                this.currentId = null;
+            }
+
+            @Override
+            public String findSessionId(HttpServerExchange exchange) {
+                return currentId;
+            }
+
+            @Override
+            public SessionCookieSource sessionCookieSource(HttpServerExchange exchange) {
+                return SessionCookieSource.NONE;
+            }
+
+            @Override
+            public String rewriteUrl(String originalUrl, String sessionId) {
+                return originalUrl;
+            }
+        };
+
+        HttpServerExchange exchange1 = new HttpServerExchange(null);
+        TowSession created = towSessionManager.createSession(exchange1, simpleConfig);
+        String sessionId = created.getId();
+        created.requestDone(exchange1);
+
+        // Request 2 simulates a streaming request that accesses the session and completes it early
+        HttpServerExchange exchange2 = new HttpServerExchange(null);
+        TowSession streamingSession = towSessionManager.getSession(exchange2, simpleConfig);
+        assertNotNull(streamingSession);
+
+        DefaultSessionManager coreSessionManager = (DefaultSessionManager) towSessionManager.getSessionManager();
+        ManagedSession managed = coreSessionManager.getSession(sessionId);
+        assertNotNull(managed);
+        assertTrue(managed.toString().contains("requests=1"), "Expected requests=1 while active: " + managed);
+
+        towSessionManager.completeActiveSession(exchange2);
+        assertTrue(managed.toString().contains("requests=0"), "Expected requests=0 after completeActiveSession: " + managed);
+
+        // Subsequent getSession on the same exchange must not re-access the session
+        assertNull(towSessionManager.getSession(exchange2, simpleConfig));
+        assertTrue(managed.toString().contains("requests=0"), "Expected requests=0 without re-access: " + managed);
+
+        // Subsequent requestDone on the cached TowSession reference must remain idempotent
+        streamingSession.requestDone(exchange2);
+        assertTrue(managed.toString().contains("requests=0"), "Expected requests=0 after duplicate requestDone: " + managed);
     }
 
 }

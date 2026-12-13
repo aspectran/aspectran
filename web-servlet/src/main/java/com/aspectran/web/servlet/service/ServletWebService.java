@@ -34,7 +34,6 @@ import java.io.IOException;
  * web environment. It acts as the bridge between the generic Aspectran core and
  * the specific world of {@link HttpServletRequest},
  * {@link HttpServletResponse}, and {@link ServletContext}.
- * </p>
  *
  * @since 2.0.0
  */
@@ -49,6 +48,12 @@ public interface ServletWebService extends WebService {
      * ServletRequest attribute name used to obtain the derived WebService object.
      */
     String DERIVED_WEB_SERVICE_ATTR_NAME = ServletWebService.class.getName() + ".DERIVED";
+
+    /**
+     * ServletContext attribute name used to register a {@code Consumer<HttpServletRequest>}
+     * hook that completes the active session when a streaming activity finishes.
+     */
+    String STREAMING_SESSION_COMPLETER_ATTR_NAME = ServletWebService.class.getName() + ".STREAMING_SESSION_COMPLETER";
 
     /**
      * Returns a reference to the {@link ServletContext} in which this WebService is running.

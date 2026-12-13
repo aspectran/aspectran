@@ -19,8 +19,13 @@ import com.aspectran.core.context.rule.type.MethodType;
 import com.aspectran.test.web.servlet.ServletWebActivityTester;
 import com.aspectran.test.web.servlet.ServletWebAspectranTest;
 import com.aspectran.test.web.servlet.mock.MockHttpServletRequest;
+import com.aspectran.test.web.servlet.mock.MockHttpServletResponse;
 import com.aspectran.test.web.servlet.mock.MockPart;
+import com.aspectran.test.web.servlet.mock.MockServletContext;
 import com.aspectran.utils.json.JsonWriter;
+import com.aspectran.web.service.WebService;
+import com.aspectran.web.servlet.service.ServletWebService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -30,6 +35,8 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -144,6 +151,40 @@ class ServletWebActivityTest {
 
         tester.perform(request2);
         assertEquals("patched", tester.getWrittenResponse());
+    }
+
+    @Test
+    void testStreamingSessionCompleterCalledOnlyWhenStreaming(@NonNull ServletWebActivityTester tester) {
+        tester.perform("/hello");
+        MockServletContext servletContext = (MockServletContext) tester.getLastRequest().getServletContext();
+        WebService webService = ServletWebService.findWebService(servletContext);
+
+        AtomicInteger completedCount = new AtomicInteger();
+        Consumer<HttpServletRequest> completer = req -> completedCount.incrementAndGet();
+        servletContext.setAttribute(ServletWebService.STREAMING_SESSION_COMPLETER_ATTR_NAME, completer);
+
+        try {
+            // Non-streaming activity should not invoke the streaming session completer
+            MockHttpServletRequest normalReq = new MockHttpServletRequest();
+            normalReq.setServletContext(servletContext);
+            ServletWebActivity normalActivity = new ServletWebActivity(webService, normalReq, new MockHttpServletResponse());
+            normalActivity.removeCurrentActivity();
+            assertEquals(0, completedCount.get());
+
+            // Streaming activity should invoke the streaming session completer once
+            MockHttpServletRequest streamReq = new MockHttpServletRequest();
+            streamReq.setServletContext(servletContext);
+            ServletWebActivity streamActivity = new ServletWebActivity(webService, streamReq, new MockHttpServletResponse()) {
+                @Override
+                public boolean isStreaming() {
+                    return true;
+                }
+            };
+            streamActivity.removeCurrentActivity();
+            assertEquals(1, completedCount.get());
+        } finally {
+            servletContext.removeAttribute(ServletWebService.STREAMING_SESSION_COMPLETER_ATTR_NAME);
+        }
     }
 
 }
