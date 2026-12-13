@@ -40,12 +40,10 @@ import java.util.Set;
  * <p>This class scans the Aspectran bean registry for beans annotated with
  * {@link ServerEndpoint} and beans of type {@link ServerEndpointConfig}, and then
  * registers them with the underlying {@link ServerContainer}. This mechanism is essential
- * for bridging Aspectran-managed beans with the Servlet container's WebSocket support.
- * </p>
+ * for bridging Aspectran-managed beans with the Servlet container's WebSocket support.</p>
  * <p>Although not required, it is recommended that annotated endpoints have their
  * {@code configurator} property set to {@link AspectranConfigurator} to enable
- * dependency injection.
- * </p>
+ * dependency injection.</p>
  *
  * <p>Created: 29/09/2019</p>
  */
@@ -55,6 +53,7 @@ public class ServerEndpointExporter {
 
     private final ActivityContext activityContext;
 
+    @Nullable
     private final ServerContainer serverContainer;
 
     @Nullable
@@ -99,8 +98,10 @@ public class ServerEndpointExporter {
      * Actually register the endpoints.
      */
     public Set<Class<?>> registerEndpoints() {
-        Assert.state(getServerContainer() != null,
-                "jakarta.websocket.server.ServerContainer not available");
+        ServerContainer serverContainer = getServerContainer();
+        Assert.state(serverContainer != null,
+                "No jakarta.websocket.server.ServerContainer found. Most likely the server's own " +
+                        "WebSocket ServletContainerInitializer has not run yet.");
 
         Set<Class<?>> endpointClasses = new LinkedHashSet<>();
         if (annotatedEndpointClasses != null) {
@@ -109,24 +110,20 @@ public class ServerEndpointExporter {
             endpointClasses.addAll(findServerEndpointClasses());
         }
         for (Class<?> endpointClass : endpointClasses) {
-            registerEndpoint(endpointClass);
+            registerEndpoint(serverContainer, endpointClass);
         }
 
         ServerEndpointConfig[] endpointConfigs = findServerEndpointConfigs();
         if (endpointConfigs != null) {
             for (ServerEndpointConfig endpointConfig : endpointConfigs) {
-                registerEndpoint(endpointConfig);
+                registerEndpoint(serverContainer, endpointConfig);
                 endpointClasses.add(endpointConfig.getEndpointClass());
             }
         }
         return endpointClasses;
     }
 
-    private void registerEndpoint(Class<?> endpointClass) {
-        ServerContainer serverContainer = getServerContainer();
-        Assert.state(serverContainer != null,
-                "No ServerContainer found. Most likely the server's own WebSocket ServletContainerInitializer " +
-                        "has not run yet.");
+    private void registerEndpoint(@NonNull ServerContainer serverContainer, Class<?> endpointClass) {
         try {
             if (logger.isDebugEnabled()) {
                 logger.debug("Registering @ServerEndpoint: {}", endpointClass);
@@ -137,9 +134,7 @@ public class ServerEndpointExporter {
         }
     }
 
-    private void registerEndpoint(ServerEndpointConfig endpointConfig) {
-        ServerContainer serverContainer = getServerContainer();
-        Assert.state(serverContainer != null, "No ServerContainer found");
+    private void registerEndpoint(@NonNull ServerContainer serverContainer, ServerEndpointConfig endpointConfig) {
         try {
             if (logger.isDebugEnabled()) {
                 logger.debug("Registering ServerEndpointConfig: {}", endpointConfig);
