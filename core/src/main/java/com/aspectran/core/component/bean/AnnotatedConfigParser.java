@@ -101,11 +101,15 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -324,7 +328,8 @@ public class AnnotatedConfigParser {
         while (beanClass != null && beanClass != Object.class) {
             for (Method method : beanClass.getDeclaredMethods()) {
                 if (!method.isBridge()) {
-                    if (method.isAnnotationPresent(Autowired.class)) {
+                    if (method.isAnnotationPresent(Autowired.class) ||
+                            (method.getParameterCount() == 1 && method.isAnnotationPresent(Value.class))) {
                         AutowireRule autowireRule = createAutowireRuleForMethod(method);
                         if (autowireRule != null) {
                             beanRule.addAutowireRule(autowireRule);
@@ -896,36 +901,15 @@ public class AnnotatedConfigParser {
         AutowireTargetRule[] autowireTargetRules = AutowireTargetRule.newArrayInstance(params.length);
         for (int i = 0; i < params.length; i++) {
             Parameter param = params[i];
-            Class<?> paramType = param.getType();
-            if (paramType == Optional.class) {
-                autowireTargetRules[i].setOptional(true);
-                Type parameterizedType = param.getParameterizedType();
-                if (parameterizedType instanceof ParameterizedType) {
-                    Type actualType = ((ParameterizedType)parameterizedType).getActualTypeArguments()[0];
-                    autowireTargetRules[i].setType((Class<?>)actualType);
-                } else {
-                    throw new IllegalRuleException("Cannot determine generic type for Optional parameter at " + constructor);
-                }
-            } else if (paramType.isArray()) {
-                autowireTargetRules[i].setType(paramType.getComponentType());
-            } else {
-                autowireTargetRules[i].setType(paramType);
-            }
-            Value ValueAnno = params[i].getAnnotation(Value.class);
-            if (ValueAnno != null) {
-                String expression = StringUtils.emptyToNull(ValueAnno.value());
-                if (expression != null) {
-                    autowireTargetRules[i].setExpression(expression);
-                }
-            } else {
-                Qualifier qualifierAnno = params[i].getAnnotation(Qualifier.class);
-                if (qualifierAnno != null) {
-                    String qualifier = StringUtils.emptyToNull(qualifierAnno.value());
-                    if (qualifier != null) {
-                        autowireTargetRules[i].setQualifier(qualifier);
-                    }
-                }
-            }
+            configureAutowireTargetRule(
+                    autowireTargetRules[i],
+                    param.getType(),
+                    param.getParameterizedType(),
+                    param.getAnnotation(Value.class),
+                    param.getAnnotation(Qualifier.class),
+                    null,
+                    null,
+                    constructor);
         }
 
         Autowired autowiredAnno = constructor.getAnnotation(Autowired.class);
@@ -942,22 +926,15 @@ public class AnnotatedConfigParser {
     @NonNull
     private AutowireRule createAutowireRuleForField(@NonNull Field field) throws IllegalRuleException {
         AutowireTargetRule autowireTargetRule = AutowireTargetRule.newInstance();
-        autowireTargetRule.setType(field.getType());
-        Value ValueAnno = field.getAnnotation(Value.class);
-        if (ValueAnno != null) {
-            String expression = StringUtils.emptyToNull(ValueAnno.value());
-            if (expression != null) {
-                autowireTargetRule.setExpression(expression);
-            }
-        } else {
-            Qualifier qualifierAnno = field.getAnnotation(Qualifier.class);
-            if (qualifierAnno != null) {
-                String qualifier = StringUtils.emptyToNull(qualifierAnno.value());
-                if (qualifier != null) {
-                    autowireTargetRule.setQualifier(qualifier);
-                }
-            }
-        }
+        configureAutowireTargetRule(
+                autowireTargetRule,
+                field.getType(),
+                field.getGenericType(),
+                field.getAnnotation(Value.class),
+                field.getAnnotation(Qualifier.class),
+                null,
+                null,
+                field);
 
         Autowired autowiredAnno = field.getAnnotation(Autowired.class);
         boolean required = (autowiredAnno == null || autowiredAnno.required());
@@ -1000,6 +977,13 @@ public class AnnotatedConfigParser {
             return null;
         }
 
+        Value typicalValueAnno = method.getAnnotation(Value.class);
+        String upperValue = (typicalValueAnno != null ? StringUtils.emptyToNull(typicalValueAnno.value()) : null);
+        Autowired autowiredAnno = method.getAnnotation(Autowired.class);
+        if (autowiredAnno == null && upperValue == null) {
+            return null;
+        }
+
         String upperQualifier = null;
         Qualifier typicalQualifierAnno = method.getAnnotation(Qualifier.class);
         if (typicalQualifierAnno != null) {
@@ -1009,42 +993,17 @@ public class AnnotatedConfigParser {
         AutowireTargetRule[] autowireTargetRules = AutowireTargetRule.newArrayInstance(params.length);
         for (int i = 0; i < params.length; i++) {
             Parameter param = params[i];
-            Class<?> paramType = param.getType();
-            if (paramType == Optional.class) {
-                autowireTargetRules[i].setOptional(true);
-                Type parameterizedType = param.getParameterizedType();
-                if (parameterizedType instanceof ParameterizedType) {
-                    Type actualType = ((ParameterizedType)parameterizedType).getActualTypeArguments()[0];
-                    autowireTargetRules[i].setType((Class<?>)actualType);
-                } else {
-                    throw new IllegalRuleException("Cannot determine generic type for Optional parameter at " + method);
-                }
-            } else if (paramType.isArray()) {
-                autowireTargetRules[i].setType(paramType.getComponentType());
-            } else {
-                autowireTargetRules[i].setType(paramType);
-            }
-            Value ValueAnno = params[i].getAnnotation(Value.class);
-            if (ValueAnno != null) {
-                String expression = StringUtils.emptyToNull(ValueAnno.value());
-                if (expression != null) {
-                    autowireTargetRules[i].setExpression(expression);
-                }
-            } else {
-                Qualifier qualifierAnno = params[i].getAnnotation(Qualifier.class);
-                String qualifier;
-                if (qualifierAnno != null) {
-                    qualifier = StringUtils.emptyToNull(qualifierAnno.value());
-                } else {
-                    qualifier = upperQualifier;
-                }
-                if (qualifier != null) {
-                    autowireTargetRules[i].setQualifier(qualifier);
-                }
-            }
+            configureAutowireTargetRule(
+                    autowireTargetRules[i],
+                    param.getType(),
+                    param.getParameterizedType(),
+                    param.getAnnotation(Value.class),
+                    param.getAnnotation(Qualifier.class),
+                    upperValue,
+                    upperQualifier,
+                    method);
         }
 
-        Autowired autowiredAnno = method.getAnnotation(Autowired.class);
         boolean required = (autowiredAnno == null || autowiredAnno.required());
 
         AutowireRule autowireRule = new AutowireRule();
@@ -1053,6 +1012,99 @@ public class AnnotatedConfigParser {
         autowireRule.setAutowireTargetRules(autowireTargetRules);
         autowireRule.setRequired(required);
         return autowireRule;
+    }
+
+    private void configureAutowireTargetRule(
+            @NonNull AutowireTargetRule targetRule,
+            @NonNull Class<?> rawType,
+            @Nullable Type genericType,
+            @Nullable Value valueAnno,
+            @Nullable Qualifier qualifierAnno,
+            @Nullable String upperValue,
+            @Nullable String upperQualifier,
+            @NonNull Member member) throws IllegalRuleException {
+        String expression = (valueAnno != null ? StringUtils.emptyToNull(valueAnno.value()) : null);
+        String qualifier = (qualifierAnno != null ? StringUtils.emptyToNull(qualifierAnno.value()) : null);
+        if (expression != null) {
+            targetRule.setExpression(expression);
+        } else if (qualifier != null) {
+            targetRule.setQualifier(qualifier);
+        } else if (upperValue != null) {
+            targetRule.setExpression(upperValue);
+        } else if (upperQualifier != null) {
+            targetRule.setQualifier(upperQualifier);
+        }
+
+        if (rawType == Optional.class) {
+            targetRule.setOptional(true);
+            Class<?> actualType = resolveOptionalElementType(genericType);
+            if (actualType == null) {
+                throw new IllegalRuleException("Cannot determine generic type for Optional target at " + member);
+            }
+            targetRule.setType(actualType);
+        } else if (targetRule.getValueExpression() == null && targetRule.getQualifier() == null) {
+            Class<?> elementType = resolveMultiBeanElementType(rawType, genericType);
+            if (elementType != null) {
+                targetRule.setType(elementType);
+                targetRule.setContainerType(rawType);
+            } else {
+                targetRule.setType(rawType);
+            }
+        } else {
+            targetRule.setType(rawType);
+        }
+    }
+
+    @Nullable
+    private Class<?> resolveOptionalElementType(@Nullable Type genericType) {
+        if (genericType instanceof ParameterizedType pt) {
+            Type[] typeArgs = pt.getActualTypeArguments();
+            if (typeArgs.length == 1) {
+                return resolveGenericClass(typeArgs[0]);
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private Class<?> resolveMultiBeanElementType(@NonNull Class<?> rawType, @Nullable Type genericType) {
+        if (rawType.isArray()) {
+            Class<?> componentType = rawType.getComponentType();
+            return (!componentType.isPrimitive() ? componentType : null);
+        }
+        if (rawType == Collection.class || rawType == List.class || rawType == Set.class) {
+            if (genericType instanceof ParameterizedType pt) {
+                Type[] typeArgs = pt.getActualTypeArguments();
+                if (typeArgs.length == 1) {
+                    return resolveGenericClass(typeArgs[0]);
+                }
+            }
+        } else if (rawType == Map.class) {
+            if (genericType instanceof ParameterizedType pt) {
+                Type[] typeArgs = pt.getActualTypeArguments();
+                if (typeArgs.length == 2 && resolveGenericClass(typeArgs[0]) == String.class) {
+                    return resolveGenericClass(typeArgs[1]);
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private Class<?> resolveGenericClass(@Nullable Type type) {
+        if (type instanceof Class<?> clazz) {
+            return clazz;
+        }
+        if (type instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> raw) {
+            return raw;
+        }
+        if (type instanceof WildcardType wt) {
+            Type[] upperBounds = wt.getUpperBounds();
+            if (upperBounds.length > 0) {
+                return resolveGenericClass(upperBounds[0]);
+            }
+        }
+        return null;
     }
 
     @NonNull

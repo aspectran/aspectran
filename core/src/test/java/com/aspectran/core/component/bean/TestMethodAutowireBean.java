@@ -30,6 +30,10 @@ public class TestMethodAutowireBean {
 
     private int number;
 
+    private String text;
+
+    private String emptyValueText = "initial";
+
     @Autowired
     @Qualifier("bean.TestFieldValueAutowireBean")
     public void setBean1(
@@ -60,6 +64,24 @@ public class TestMethodAutowireBean {
 
     public int getNumber() {
         return number;
+    }
+
+    @Value("'Hello, ' + #{properties^property1}")
+    public void setText(String text) {
+        this.text = text;
+    }
+
+    public String getText() {
+        return text;
+    }
+
+    @Value("")
+    public void setEmptyValueText(String emptyValueText) {
+        this.emptyValueText = emptyValueText;
+    }
+
+    public String getEmptyValueText() {
+        return emptyValueText;
     }
 
 }

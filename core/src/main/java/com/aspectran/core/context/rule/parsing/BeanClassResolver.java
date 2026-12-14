@@ -79,10 +79,11 @@ public class BeanClassResolver {
         }
     }
 
-    private void reserveBeanReference(String beanId, Class<?> beanClass, BeanReferenceable referenceable) {
+    private void reserveBeanReference(
+            String beanId, Class<?> beanClass, boolean multiple, BeanReferenceable referenceable) {
         BeanReferenceInspector inspector = getBeanReferenceInspector();
         if (inspector != null) {
-            inspector.reserve(beanId, beanClass, referenceable, getCurrentRuleAppender());
+            inspector.reserve(beanId, beanClass, multiple, referenceable, getCurrentRuleAppender());
         }
     }
 
@@ -282,7 +283,7 @@ public class BeanClassResolver {
         } else if (forReference) {
             Class<?> type = autowireTargetRule.getType();
             String qualifier = autowireTargetRule.getQualifier();
-            reserveBeanReference(qualifier, type, autowireRule);
+            reserveBeanReference(qualifier, type, autowireTargetRule.isMultiple(), autowireRule);
         }
     }
 

@@ -34,6 +34,8 @@ public class AutowireTargetRule {
 
     private ValueExpression valueExpression;
 
+    private Class<?> containerType;
+
     private boolean optional;
 
     private boolean innerBean;
@@ -88,6 +90,30 @@ public class AutowireTargetRule {
     }
 
     /**
+     * Gets the container type for multi-bean autowiring (such as an array, List, Set, Collection, or Map).
+     * @return the container type, or {@code null} for single-bean autowiring
+     */
+    public Class<?> getContainerType() {
+        return containerType;
+    }
+
+    /**
+     * Sets the container type for multi-bean autowiring.
+     * @param containerType the container type
+     */
+    public void setContainerType(Class<?> containerType) {
+        this.containerType = containerType;
+    }
+
+    /**
+     * Returns whether this autowiring target collects multiple beans of the target type.
+     * @return true if multiple beans are collected into a container, false otherwise
+     */
+    public boolean isMultiple() {
+        return (containerType != null);
+    }
+
+    /**
      * Returns whether this autowiring target is optional.
      * @return true if optional, false otherwise
      */
@@ -123,6 +149,7 @@ public class AutowireTargetRule {
     public String toString() {
         ToStringBuilder tsb = new ToStringBuilder();
         tsb.append("type", type);
+        tsb.append("containerType", containerType);
         tsb.append("qualifier", qualifier);
         if (valueExpression != null) {
             tsb.append("expression", valueExpression.getExpressionString());

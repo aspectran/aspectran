@@ -43,10 +43,17 @@ import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Base support class for creating and initializing Aspectran beans.
@@ -151,52 +158,10 @@ abstract class AbstractBeanFactory extends AbstractComponent {
                     argTypes = new Class<?>[autowireTargetRules.length];
                     for (int i = 0; i < autowireTargetRules.length; i++) {
                         AutowireTargetRule targetRule = autowireTargetRules[i];
-                        Class<?> type = targetRule.getType();
-                        ValueEvaluator valueEvaluator = targetRule.getValueExpression();
-                        if (valueEvaluator != null) {
-                            args[i] = valueEvaluator.evaluate(activity, null);
-                            if (targetRule.isOptional()) {
-                                if (args[i] != null) {
-                                    args[i] = Optional.of(args[i]);
-                                } else {
-                                    args[i] = Optional.empty();
-                                }
-                            }
-                            if (ctorAutowireRule.isRequired() && args[i] == null) {
-                                throw new BeanCreationException(beanRule, "Could not autowire constructor " +
-                                        ctorAutowireRule);
-                            }
-                        } else {
-                            try {
-                                String qualifier = targetRule.getQualifier();
-                                args[i] = activity.getBean(type, qualifier);
-                                if (targetRule.isOptional()) {
-                                    args[i] = Optional.of(args[i]);
-                                }
-                            } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                if (targetRule.isOptional()) {
-                                    args[i] = Optional.empty();
-                                    if (logger.isTraceEnabled()) {
-                                        logger.trace("No bean found for optional autowiring target {}, " +
-                                                "providing Optional.empty()", targetRule);
-                                    }
-                                } else {
-                                    if (ctorAutowireRule.isRequired()) {
-                                        logger.error("No bean found for autowiring target {} of {}",
-                                                targetRule, ctorAutowireRule, e);
-                                        throw new BeanCreationException(beanRule, "Could not autowire constructor: " +
-                                                ctorAutowireRule, e);
-                                    } else {
-                                        args[i] = null;
-                                        if (logger.isTraceEnabled()) {
-                                            logger.trace("No bean found for autowiring target {} of {}; Cause: {}",
-                                                    targetRule, ctorAutowireRule, e.toString());
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        argTypes[i] = type;
+                        Class<?> containerType = targetRule.getContainerType();
+                        args[i] = resolveAutowireTarget(beanRule, ctorAutowireRule, targetRule, activity);
+                        argTypes[i] = (containerType != null ? containerType :
+                                (targetRule.isOptional() ? Optional.class : targetRule.getType()));
                     }
                 } else {
                     args = MethodUtils.EMPTY_OBJECT_ARRAY;
@@ -280,44 +245,7 @@ abstract class AbstractBeanFactory extends AbstractComponent {
                 if (autowireRule.getTargetType() == AutowireTargetType.FIELD) {
                     AutowireTargetRule targetRule = AutowireRule.getAutowireTargetRule(autowireRule);
                     if (targetRule != null) {
-                        Object value;
-                        if (targetRule.isOptional()) {
-                            try {
-                                Class<?> type = targetRule.getType();
-                                String qualifier = targetRule.getQualifier();
-                                value = Optional.of(activity.getBean(type, qualifier));
-                            } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                value = Optional.empty();
-                                logger.trace("No bean found for optional autowiring target {}, " +
-                                        "providing Optional.empty()", targetRule);
-                            }
-                        } else {
-                            ValueEvaluator valueEvaluator = targetRule.getValueExpression();
-                            if (valueEvaluator != null) {
-                                value = valueEvaluator.evaluate(activity, null);
-                            } else {
-                                Class<?> type = targetRule.getType();
-                                String qualifier = targetRule.getQualifier();
-                                if (autowireRule.isRequired()) {
-                                    try {
-                                        value = activity.getBean(type, qualifier);
-                                    } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                        logger.error("No bean found for autowiring target {} of {}",
-                                                targetRule, autowireRule, e);
-                                        throw new BeanCreationException(beanRule, "Could not autowire field: " +
-                                                autowireRule, e);
-                                    }
-                                } else {
-                                    try {
-                                        value = activity.getBean(type, qualifier);
-                                    } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                        value = null;
-                                        logger.warn("No bean found for autowiring target {} of {}; Cause: {}",
-                                                targetRule, autowireRule, e.toString());
-                                    }
-                                }
-                            }
-                        }
+                        Object value = resolveAutowireTarget(beanRule, autowireRule, targetRule, activity);
                         ReflectionUtils.setField(autowireRule.getTarget(), bean, value);
                     }
                 } else if (autowireRule.getTargetType() == AutowireTargetType.FIELD_VALUE) {
@@ -334,53 +262,112 @@ abstract class AbstractBeanFactory extends AbstractComponent {
                     if (targetRules != null) {
                         Object[] args = new Object[targetRules.length];
                         for (int i = 0; i < targetRules.length; i++) {
-                            AutowireTargetRule targetRule = targetRules[i];
-                            if (targetRule.isOptional()) {
-                                try {
-                                    Class<?> type = targetRule.getType();
-                                    String qualifier = targetRule.getQualifier();
-                                    args[i] = Optional.of(activity.getBean(type, qualifier));
-                                } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                    args[i] = Optional.empty();
-                                    logger.trace("No bean found for optional autowiring target {}, " +
-                                            "providing Optional.empty()", targetRule);
-                                }
-                            } else {
-                                ValueEvaluator valueEvaluator = targetRule.getValueExpression();
-                                if (valueEvaluator != null) {
-                                    args[i] = valueEvaluator.evaluate(activity, null);
-                                    if (autowireRule.isRequired() && args[i] == null) {
-                                        throw new BeanCreationException(beanRule, "Autowiring failed for method " +
-                                                autowireRule);
-                                    }
-                                } else {
-                                    Class<?> type = targetRule.getType();
-                                    String qualifier = targetRule.getQualifier();
-                                    if (autowireRule.isRequired()) {
-                                        try {
-                                            args[i] = activity.getBean(type, qualifier);
-                                        } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                            logger.error("No bean found for autowiring target {} of {}",
-                                                    targetRule, autowireRule, e);
-                                            throw new BeanCreationException(beanRule, "Could not autowire method: " +
-                                                    autowireRule, e);
-                                        }
-                                    } else {
-                                        try {
-                                            args[i] = activity.getBean(type, qualifier);
-                                        } catch (NoSuchBeanException | NoUniqueBeanException e) {
-                                            args[i] = null;
-                                            logger.warn("No bean found for autowiring target {} of {}; Cause: {}",
-                                                    targetRule, autowireRule, e.toString());
-                                        }
-                                    }
-                                }
-                            }
+                            args[i] = resolveAutowireTarget(beanRule, autowireRule, targetRules[i], activity);
                         }
                         ReflectionUtils.invokeMethod(autowireRule.getTarget(), bean, args);
                     }
                 }
             }
+        }
+    }
+
+    private Object resolveAutowireTarget(
+            @NonNull BeanRule beanRule, @NonNull AutowireRule autowireRule,
+            @NonNull AutowireTargetRule targetRule, @NonNull Activity activity) {
+        ValueEvaluator valueEvaluator = targetRule.getValueExpression();
+        if (valueEvaluator != null) {
+            Object value = valueEvaluator.evaluate(activity, null);
+            if (targetRule.isOptional()) {
+                return Optional.ofNullable(value);
+            }
+            if (autowireRule.isRequired() && value == null &&
+                    autowireRule.getTargetType() != AutowireTargetType.FIELD) {
+                throw new BeanCreationException(beanRule,
+                        "Autowiring failed for " + autowireRule.getTargetType() + ": " + autowireRule);
+            }
+            return value;
+        }
+        if (targetRule.isOptional()) {
+            try {
+                Class<?> type = targetRule.getType();
+                String qualifier = targetRule.getQualifier();
+                return Optional.of(activity.getBean(type, qualifier));
+            } catch (NoSuchBeanException | NoUniqueBeanException e) {
+                if (logger.isTraceEnabled()) {
+                    logger.trace("No bean found for optional autowiring target {}, " +
+                            "providing Optional.empty()", targetRule);
+                }
+                return Optional.empty();
+            }
+        }
+        if (targetRule.isMultiple()) {
+            return resolveMultipleBeans(beanRule, autowireRule, targetRule);
+        }
+        Class<?> type = targetRule.getType();
+        String qualifier = targetRule.getQualifier();
+        if (autowireRule.isRequired()) {
+            try {
+                return activity.getBean(type, qualifier);
+            } catch (NoSuchBeanException | NoUniqueBeanException e) {
+                logger.error("No bean found for autowiring target {} of {}", targetRule, autowireRule, e);
+                throw new BeanCreationException(beanRule,
+                        "Could not autowire " + autowireRule.getTargetType() + ": " + autowireRule, e);
+            }
+        } else {
+            try {
+                return activity.getBean(type, qualifier);
+            } catch (NoSuchBeanException | NoUniqueBeanException e) {
+                if (logger.isWarnEnabled()) {
+                    logger.warn("No bean found for autowiring target {} of {}; Cause: {}",
+                            targetRule, autowireRule, e.toString());
+                }
+                return null;
+            }
+        }
+    }
+
+    private Object resolveMultipleBeans(
+            @NonNull BeanRule beanRule, @NonNull AutowireRule autowireRule,
+            @NonNull AutowireTargetRule targetRule) {
+        Class<?> elementType = targetRule.getType();
+        Class<?> containerType = targetRule.getContainerType();
+        if (containerType == Map.class) {
+            Map<String, ?> beanMap = getActivityContext().getBeanRegistry().getBeanMapOfType(elementType);
+            if (beanMap == null || beanMap.isEmpty()) {
+                if (autowireRule.isRequired()) {
+                    throw new BeanCreationException(beanRule,
+                            "No qualifying bean of type '" + elementType.getName() + "' available for " +
+                                    autowireRule, new NoSuchBeanException(elementType));
+                }
+                return new LinkedHashMap<>(0);
+            }
+            return beanMap;
+        }
+        Object[] beans = getActivityContext().getBeanRegistry().getBeansOfType(elementType);
+        if (beans == null || beans.length == 0) {
+            if (autowireRule.isRequired()) {
+                throw new BeanCreationException(beanRule,
+                        "No qualifying bean of type '" + elementType.getName() + "' available for " +
+                                autowireRule, new NoSuchBeanException(elementType));
+            }
+            if (containerType.isArray()) {
+                return Array.newInstance(elementType, 0);
+            } else if (containerType == Set.class) {
+                return new LinkedHashSet<>(0);
+            } else {
+                return new ArrayList<>(0);
+            }
+        }
+        if (containerType.isArray()) {
+            return beans;
+        } else if (containerType == Set.class) {
+            Set<Object> set = new LinkedHashSet<>(beans.length);
+            Collections.addAll(set, beans);
+            return set;
+        } else {
+            List<Object> list = new ArrayList<>(beans.length);
+            Collections.addAll(list, beans);
+            return list;
         }
     }
 

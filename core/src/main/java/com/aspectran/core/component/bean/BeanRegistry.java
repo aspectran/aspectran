@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.annotation.Annotation;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -75,6 +76,15 @@ public interface BeanRegistry {
      * @return an array of instances of beans, or {@code null} if no beans are found
      */
     <V> V[] getBeansOfType(Class<V> type);
+
+    /**
+     * Returns a map of bean instances matching the given object type, keyed by bean ID
+     * (or target class name for unnamed beans).
+     * @param <V> the type of bean object retrieved
+     * @param type type the bean must match; can be an interface or superclass
+     * @return a map of bean instances, or {@code null} if no beans are found
+     */
+    <V> Map<String, V> getBeanMapOfType(Class<V> type);
 
     /**
      * Returns an instance of the bean for the given bean rule.

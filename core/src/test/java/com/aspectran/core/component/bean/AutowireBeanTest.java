@@ -127,6 +127,8 @@ class AutowireBeanTest {
         assertEquals("Property-3", bean.getBean1().getProperty3());
         assertEquals("property-4", bean.getBean1().getProperty4());
         assertEquals(223, bean.getNumber());
+        assertEquals("Hello, Property-1", bean.getText());
+        assertEquals("initial", bean.getEmptyValueText());
         assertNull(bean.getBean2()); // Undefined bean
     }
 

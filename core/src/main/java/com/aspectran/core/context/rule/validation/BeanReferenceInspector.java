@@ -84,7 +84,20 @@ public class BeanReferenceInspector {
      * @param ruleAppender the rule appender
      */
     public void reserve(String beanId, Class<?> beanClass, BeanReferenceable referenceable, RuleAppender ruleAppender) {
-        RefererKey key = new RefererKey(beanClass, beanId);
+        reserve(beanId, beanClass, false, referenceable, ruleAppender);
+    }
+
+    /**
+     * Reserves to bean reference inspection.
+     * @param beanId the bean id
+     * @param beanClass the bean class
+     * @param multiple whether multiple beans may match the target type
+     * @param referenceable the object to be inspected
+     * @param ruleAppender the rule appender
+     */
+    public void reserve(String beanId, Class<?> beanClass, boolean multiple,
+            BeanReferenceable referenceable, RuleAppender ruleAppender) {
+        RefererKey key = new RefererKey(beanClass, beanId, multiple);
         Set<RefererInfo> infoSet = refererInfoMap.get(key);
         if (infoSet == null) {
             infoSet = new LinkedHashSet<>();
@@ -160,18 +173,20 @@ public class BeanReferenceInspector {
                 } else if (beanId != null) {
                     existsInParents = parentBeanRegistry.containsBean(beanId);
                 } else if (beanClass != null) {
-                    existsInParents = parentBeanRegistry.containsSingleBean(beanClass);
+                    existsInParents = refererKey.isMultiple()
+                            ? parentBeanRegistry.containsBean(beanClass)
+                            : parentBeanRegistry.containsSingleBean(beanClass);
                 }
             }
 
             if (!existsInParents) {
                 if (beanRule == null) {
-                    if (beanRules != null && beanRules.length > 1) {
+                    if (!refererKey.isMultiple() && beanRules != null && beanRules.length > 1) {
                         nonUniqueBeans.put(refererKey, beanRules);
                         for (RefererInfo refererInfo : refererInfoSet) {
                             brokenReferences.put(refererInfo, refererKey);
                         }
-                    } else {
+                    } else if (!refererKey.isMultiple() || beanRules == null || beanRules.length == 0) {
                         for (RefererInfo refererInfo : refererInfoSet) {
                             if (!isStaticReference(refererInfo)) {
                                 if (logger.isErrorEnabled()) {
@@ -258,11 +273,14 @@ public class BeanReferenceInspector {
 
         private final String qualifier;
 
+        private final boolean multiple;
+
         private volatile int hashCode;
 
-        RefererKey(Class<?> type, String qualifier) {
+        RefererKey(Class<?> type, String qualifier, boolean multiple) {
             this.type = type;
             this.qualifier = qualifier;
+            this.multiple = multiple;
         }
 
         Class<?> getType() {
@@ -273,6 +291,10 @@ public class BeanReferenceInspector {
             return qualifier;
         }
 
+        boolean isMultiple() {
+            return multiple;
+        }
+
         @Override
         public boolean equals(Object other) {
             if (this == other) {
@@ -281,7 +303,8 @@ public class BeanReferenceInspector {
             if (!(other instanceof RefererKey key)) {
                 return false;
             }
-            return (Objects.equals(type, key.type) &&
+            return (multiple == key.multiple &&
+                    Objects.equals(type, key.type) &&
                     Objects.equals(qualifier, key.qualifier));
         }
 
@@ -297,6 +320,7 @@ public class BeanReferenceInspector {
                 if (qualifier != null) {
                     result = prime * result + qualifier.hashCode();
                 }
+                result = prime * result + Boolean.hashCode(multiple);
                 hashCode = result;
             }
             return result;
@@ -307,6 +331,9 @@ public class BeanReferenceInspector {
             ToStringBuilder tsb = new ToStringBuilder();
             tsb.append("type", type);
             tsb.append("qualifier", qualifier);
+            if (multiple) {
+                tsb.append("multiple", true);
+            }
             return tsb.toString();
         }
 

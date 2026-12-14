@@ -24,6 +24,10 @@ import org.jspecify.annotations.Nullable;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Array;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Default implementation of the Aspectran {@link BeanRegistry}.
@@ -135,7 +139,7 @@ public class DefaultBeanRegistry extends AbstractBeanRegistry {
     @Override
     @SuppressWarnings("unchecked")
     public <V> V[] getBeansOfType(Class<V> type) {
-        BeanRule[] beanRules = getBeanRuleRegistry().getBeanRules(type);
+        BeanRule[] beanRules = resolveBeanRules(type);
         if (beanRules != null) {
             Object arr = Array.newInstance(type, beanRules.length);
             for (int i = 0; i < beanRules.length; i++) {
@@ -150,6 +154,60 @@ public class DefaultBeanRegistry extends AbstractBeanRegistry {
             }
             return null;
         }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>Returns a map of all beans of the given type from this registry. If no beans are found,
+     * it queries the parent registry. Returns {@code null} if no beans are found in either.</p>
+     */
+    @Override
+    public <V> Map<String, V> getBeanMapOfType(Class<V> type) {
+        BeanRule[] beanRules = resolveBeanRules(type);
+        if (beanRules != null) {
+            Set<String> explicitIds = null;
+            if (beanRules.length > 1) {
+                for (BeanRule beanRule : beanRules) {
+                    if (beanRule.getId() != null) {
+                        if (explicitIds == null) {
+                            explicitIds = new HashSet<>(beanRules.length);
+                        }
+                        explicitIds.add(beanRule.getId());
+                    }
+                }
+            }
+            Map<String, V> map = new LinkedHashMap<>(beanRules.length);
+            for (BeanRule beanRule : beanRules) {
+                String key = beanRule.getId();
+                if (key == null) {
+                    String baseKey = beanRule.getTargetBeanClass().getName();
+                    key = baseKey;
+                    int index = 0;
+                    while ((explicitIds != null && explicitIds.contains(key)) || map.containsKey(key)) {
+                        key = baseKey + "#" + index++;
+                    }
+                }
+                map.put(key, getBean(beanRule));
+            }
+            return map;
+        } else {
+            BeanRegistry parent = getParentBeanRegistry();
+            if (parent != null) {
+                return parent.getBeanMapOfType(type);
+            }
+            return null;
+        }
+    }
+
+    private BeanRule @Nullable [] resolveBeanRules(Class<?> type) {
+        BeanRule[] beanRules = getBeanRuleRegistry().getBeanRules(type);
+        if (beanRules == null) {
+            BeanRule beanRule = getBeanRuleRegistry().getBeanRuleForConfig(type);
+            if (beanRule != null) {
+                return new BeanRule[] {beanRule};
+            }
+        }
+        return beanRules;
     }
 
     @Override
