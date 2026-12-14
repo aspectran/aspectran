@@ -36,6 +36,9 @@ class HibernateJpaTest {
     @BeforeAll
     void ready() throws Exception {
         File root = new File("target/app");
+        if (!root.isDirectory()) {
+            root.mkdirs();
+        }
         String basePath = root.getCanonicalPath();
         System.setProperty(BASE_PATH_PROPERTY, basePath); // for logback
 
