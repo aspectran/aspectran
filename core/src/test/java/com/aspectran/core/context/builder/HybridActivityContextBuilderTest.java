@@ -16,16 +16,23 @@
 package com.aspectran.core.context.builder;
 
 import com.aspectran.core.context.ActivityContext;
+import com.aspectran.core.context.config.AspectranConfig;
+import com.aspectran.core.context.config.ContextConfig;
 import com.aspectran.utils.ResourceUtils;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Test case for building ActivityContext.
@@ -69,6 +76,63 @@ class HybridActivityContextBuilderTest {
         String devProp2 = context.getEnvironment().getProperty("prop-2", context.getDefaultActivity());
         assertEquals("dev-debug-1", devProp1);
         assertEquals("dev-debug-2", devProp2);
+    }
+
+    @Test
+    void testContextBasePathValidationAndCanonicalization(@TempDir Path tempDir) throws Exception {
+        String prevBasePath = System.getProperty(AspectranConfig.BASE_PATH_PROPERTY);
+        String prevWorkPath = System.getProperty(AspectranConfig.WORK_PATH_PROPERTY);
+        String prevTempPath = System.getProperty(AspectranConfig.TEMP_PATH_PROPERTY);
+        String prevCmdPath = System.getProperty(AspectranConfig.COMMANDS_PATH_PROPERTY);
+        String prevLogsDir = System.getProperty(AspectranConfig.LOGS_DIR_PROPERTY);
+        try {
+            // 1. Relative path in ContextConfig should be validated and canonicalized
+            File subDir = tempDir.resolve("sub").toFile();
+            assertTrue(subDir.mkdirs());
+            String nonCanonicalPath = tempDir.toFile().getAbsolutePath() + File.separator + "sub" + File.separator + "..";
+
+            ContextConfig validConfig = new ContextConfig();
+            validConfig.setBasePath(nonCanonicalPath);
+            HybridActivityContextBuilder validBuilder = new HybridActivityContextBuilder();
+            validBuilder.configure(validConfig);
+
+            assertTrue(validBuilder.hasOwnBasePath());
+            assertEquals(tempDir.toFile().getCanonicalPath(), validBuilder.getBasePath());
+            assertEquals(tempDir.toFile().getCanonicalPath(), System.getProperty(AspectranConfig.BASE_PATH_PROPERTY));
+
+            // 2. Non-existent directory in ContextConfig should fail fast with IOException
+            ContextConfig invalidConfig = new ContextConfig();
+            invalidConfig.setBasePath(tempDir.resolve("non-existent-dir").toString());
+            HybridActivityContextBuilder invalidBuilder = new HybridActivityContextBuilder();
+            assertThrows(IOException.class, () -> invalidBuilder.configure(invalidConfig));
+
+            // 3. Blank path in ContextConfig should fall back cleanly to temporary base directory
+            System.clearProperty(AspectranConfig.BASE_PATH_PROPERTY);
+            System.clearProperty(AspectranConfig.WORK_PATH_PROPERTY);
+            System.clearProperty(AspectranConfig.TEMP_PATH_PROPERTY);
+            System.clearProperty(AspectranConfig.COMMANDS_PATH_PROPERTY);
+            System.clearProperty(AspectranConfig.LOGS_DIR_PROPERTY);
+
+            ContextConfig blankConfig = new ContextConfig();
+            blankConfig.setBasePath("   ");
+            HybridActivityContextBuilder blankBuilder = new HybridActivityContextBuilder();
+            blankBuilder.configure(blankConfig);
+            assertFalse(blankBuilder.hasOwnBasePath());
+        } finally {
+            restoreProperty(AspectranConfig.BASE_PATH_PROPERTY, prevBasePath);
+            restoreProperty(AspectranConfig.WORK_PATH_PROPERTY, prevWorkPath);
+            restoreProperty(AspectranConfig.TEMP_PATH_PROPERTY, prevTempPath);
+            restoreProperty(AspectranConfig.COMMANDS_PATH_PROPERTY, prevCmdPath);
+            restoreProperty(AspectranConfig.LOGS_DIR_PROPERTY, prevLogsDir);
+        }
+    }
+
+    private static void restoreProperty(String key, String value) {
+        if (value != null) {
+            System.setProperty(key, value);
+        } else {
+            System.clearProperty(key);
+        }
     }
 
 }

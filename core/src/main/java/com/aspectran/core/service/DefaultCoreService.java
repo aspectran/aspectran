@@ -31,6 +31,7 @@ import com.aspectran.utils.FileLocker;
 import com.aspectran.utils.InsufficientEnvironmentException;
 import com.aspectran.utils.PBEncryptionUtils;
 import com.aspectran.utils.ShutdownHook;
+import com.aspectran.utils.StringUtils;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,7 +113,8 @@ public class DefaultCoreService extends AbstractCoreService {
 
             ContextConfig contextConfig = aspectranConfig.getContextConfig();
             if (isRootService()) {
-                if (getBasePath() == null && contextConfig != null && contextConfig.hasBasePath()) {
+                if (!StringUtils.hasText(getBasePath()) && contextConfig != null &&
+                        StringUtils.hasText(contextConfig.getBasePath())) {
                     setBasePath(contextConfig.getBasePath());
                 }
             } else {
@@ -165,7 +167,7 @@ public class DefaultCoreService extends AbstractCoreService {
             activityContextBuilder.configure(contextConfig);
             setActivityContextBuilder(activityContextBuilder);
 
-            if (getBasePath() == null) {
+            if (activityContextBuilder.getBasePath() != null) {
                 setBasePath(activityContextBuilder.getBasePath());
             }
 

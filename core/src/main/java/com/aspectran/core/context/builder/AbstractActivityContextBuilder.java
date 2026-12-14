@@ -308,8 +308,8 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
      */
     @Override
     public void configure(@Nullable ContextConfig contextConfig) throws IOException, InvalidResourceException {
-        if (this.basePath == null && contextConfig != null) {
-            this.basePath = contextConfig.getBasePath();
+        if (!StringUtils.hasText(this.basePath) && contextConfig != null) {
+            setBasePath(contextConfig.getBasePath());
         }
 
         if (masterService == null || masterService.isRootService()) {
@@ -686,32 +686,30 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
         setOwnBasePath(true);
 
         // Determines the path of the base directory
-        if (getBasePath() == null) {
-            String basePath = SystemUtils.getProperty(BASE_PATH_PROPERTY);
-            File baseDir;
-            if (StringUtils.hasText(basePath)) {
-                baseDir = new File(basePath);
-                if (!baseDir.isDirectory()) {
-                    throw new IOException("Make sure it is a valid base directory; " +
-                        BASE_PATH_PROPERTY + "=" + basePath);
-                }
-            } else {
-                setOwnBasePath(false);
-                try {
-                    baseDir = Files.createTempDirectory(TMP_BASE_DIRNAME_PREFIX).toFile();
-                    baseDir.deleteOnExit();
-                } catch (IOException e) {
-                    throw new IOException("Could not verify base directory", e);
-                }
+        String basePath = getBasePath();
+        if (!StringUtils.hasText(basePath)) {
+            basePath = SystemUtils.getProperty(BASE_PATH_PROPERTY);
+        }
+        File baseDir;
+        if (StringUtils.hasText(basePath)) {
+            baseDir = new File(basePath);
+            if (!baseDir.isDirectory()) {
+                throw new IOException("Make sure it is a valid base directory: " + basePath);
             }
+        } else {
+            setOwnBasePath(false);
             try {
-                setBasePath(baseDir.getCanonicalPath());
-                System.setProperty(BASE_PATH_PROPERTY, getBasePath());
+                baseDir = Files.createTempDirectory(TMP_BASE_DIRNAME_PREFIX).toFile();
+                baseDir.deleteOnExit();
             } catch (IOException e) {
                 throw new IOException("Could not verify base directory", e);
             }
-        } else {
+        }
+        try {
+            setBasePath(baseDir.getCanonicalPath());
             System.setProperty(BASE_PATH_PROPERTY, getBasePath());
+        } catch (IOException e) {
+            throw new IOException("Could not verify base directory", e);
         }
 
         // Determines the path of the working directory
