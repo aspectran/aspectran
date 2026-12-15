@@ -70,9 +70,6 @@ public class EvaluateCommand extends AbstractCommand {
 
                 if (result != null) {
                     console.writeLine(result.toString());
-                    if (getActiveShellService().isVerbose()) {
-                        console.writeLine("Result type: " + result.getClass().getName());
-                    }
                 } else {
                     console.writeLine("null");
                 }
