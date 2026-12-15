@@ -101,4 +101,43 @@ class ResponsePayloadTest {
         assertEquals("secret-data", response.getData());
     }
 
+    @Test
+    void testSuccessResponseSetDataWithName() {
+        SuccessResponse response = new SuccessResponse("initial-data");
+        response.protect();
+        response.setData("response", "named-secret-data");
+
+        assertEquals("response", response.getName());
+        assertNotNull(response.getData());
+        assertTrue(response.getData().isSuccess());
+        assertEquals("named-secret-data", response.getData().getData());
+        assertEquals("named-secret-data", response.getData().toEntity().get("data"));
+        assertTrue(response.isProtected());
+        assertTrue(response.getData().isProtected());
+        assertEquals("{success=true, data=[PROTECTED]}", response.toString());
+
+        response.setData("updated-data");
+        assertEquals("response", response.getName());
+        assertEquals("updated-data", response.getData().getData());
+    }
+
+    @Test
+    void testFailureResponseSetDataWithName() {
+        FailureResponse response = new FailureResponse("INVALID_INPUT", "Invalid input provided");
+        response.protect();
+        response.setData("response", "sensitive-details");
+
+        assertEquals("response", response.getName());
+        assertNotNull(response.getData());
+        assertFalse(response.getData().isSuccess());
+        assertEquals("sensitive-details", response.getData().getData());
+        assertNotNull(response.getData().getError());
+        assertEquals("INVALID_INPUT", response.getData().getError().getCode());
+        assertEquals("Invalid input provided", response.getData().getError().getMessage());
+        assertTrue(response.isProtected());
+        assertTrue(response.getData().isProtected());
+        assertTrue(response.toString().contains("data=[PROTECTED]"));
+        assertTrue(response.toString().contains("code=INVALID_INPUT"));
+    }
+
 }

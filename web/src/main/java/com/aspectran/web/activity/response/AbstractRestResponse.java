@@ -88,6 +88,8 @@ public abstract class AbstractRestResponse implements RestResponse {
      * @param data the response data
      */
     public AbstractRestResponse(String name, Object data) {
+        // Invokes the overridable setData(String, Object); subclasses that override setData
+        // should either guard against uninitialized state or use super() + super.setData(...)
         setData(name, data);
     }
 

@@ -28,7 +28,9 @@ public class FailureResponse extends DefaultRestResponse {
      * Instantiates a new FailureResponse.
      */
     public FailureResponse() {
-        super(new ResponsePayload(false));
+        // Bypass super(Object) so AbstractRestResponse does not invoke the overridden setData() during construction
+        super();
+        super.setData(null, new ResponsePayload(false));
     }
 
     /**
@@ -36,7 +38,8 @@ public class FailureResponse extends DefaultRestResponse {
      * @param data the response data
      */
     public FailureResponse(Object data) {
-        super(new ResponsePayload(false, data));
+        super();
+        super.setData(null, new ResponsePayload(false, data));
     }
 
     /**
@@ -53,7 +56,8 @@ public class FailureResponse extends DefaultRestResponse {
      * @param message the error message
      */
     public FailureResponse(String code, String message) {
-        super(new ResponsePayload(new ErrorPayload(code, message)));
+        super();
+        super.setData(null, new ResponsePayload(new ErrorPayload(code, message)));
     }
 
     /**
@@ -72,8 +76,35 @@ public class FailureResponse extends DefaultRestResponse {
      */
     @Override
     public FailureResponse setData(Object data) {
-        if (hasData()) {
+        if (data instanceof ResponsePayload payload) {
+            super.setData(null, payload);
+        } else if (hasData()) {
             getData().setData(data);
+        } else {
+            super.setData(null, new ResponsePayload(false, data));
+        }
+        return this;
+    }
+
+    /**
+     * Sets the response data with a root name on the underlying response payload.
+     * @param name the name for the response data object
+     * @param data the response data
+     * @return this {@code FailureResponse} for fluent chaining
+     */
+    @Override
+    public FailureResponse setData(String name, Object data) {
+        // Guard against double-wrapping if a ResponsePayload is passed directly, and keep
+        // ResponsePayload in super.data so getData() and protect() remain consistent
+        if (data instanceof ResponsePayload payload) {
+            super.setData(name, payload);
+        } else {
+            ResponsePayload payload = getData();
+            if (payload == null) {
+                payload = new ResponsePayload(false);
+            }
+            payload.setData(data);
+            super.setData(name, payload);
         }
         return this;
     }

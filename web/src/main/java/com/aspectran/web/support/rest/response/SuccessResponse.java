@@ -28,7 +28,9 @@ public class SuccessResponse extends DefaultRestResponse {
      * Instantiates a new SuccessResponse.
      */
     public SuccessResponse() {
-        super(new ResponsePayload(true));
+        // Bypass super(Object) so AbstractRestResponse does not invoke the overridden setData() during construction
+        super();
+        super.setData(null, new ResponsePayload(true));
     }
 
     /**
@@ -36,7 +38,8 @@ public class SuccessResponse extends DefaultRestResponse {
      * @param data the response data
      */
     public SuccessResponse(Object data) {
-        super(new ResponsePayload(true, data));
+        super();
+        super.setData(null, new ResponsePayload(true, data));
     }
 
     /**
@@ -55,8 +58,35 @@ public class SuccessResponse extends DefaultRestResponse {
      */
     @Override
     public SuccessResponse setData(Object data) {
-        if (hasData()) {
+        if (data instanceof ResponsePayload payload) {
+            super.setData(null, payload);
+        } else if (hasData()) {
             getData().setData(data);
+        } else {
+            super.setData(null, new ResponsePayload(true, data));
+        }
+        return this;
+    }
+
+    /**
+     * Sets the response data with a root name on the underlying response payload.
+     * @param name the name for the response data object
+     * @param data the response data
+     * @return this {@code SuccessResponse} for fluent chaining
+     */
+    @Override
+    public SuccessResponse setData(String name, Object data) {
+        // Guard against double-wrapping if a ResponsePayload is passed directly, and keep
+        // ResponsePayload in super.data so getData() and protect() remain consistent
+        if (data instanceof ResponsePayload payload) {
+            super.setData(name, payload);
+        } else {
+            ResponsePayload payload = getData();
+            if (payload == null) {
+                payload = new ResponsePayload(true);
+            }
+            payload.setData(data);
+            super.setData(name, payload);
         }
         return this;
     }
