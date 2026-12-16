@@ -53,6 +53,7 @@ public class SessionFileStoreConfig extends DefaultParameters {
         parameterKeys = new ParameterKey[] {
                 storeDir,
                 gracePeriodSeconds,
+                savePeriodSeconds,
                 deleteUnrestorableFiles,
                 nonPersistentAttributes
         };
