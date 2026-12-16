@@ -22,6 +22,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
 import java.net.URLConnection;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.Map;
 import java.util.Properties;
@@ -36,7 +38,7 @@ import static com.aspectran.utils.PBEncryptionUtils.getDefaultEncryptor;
  * multiple files of the same name in the classpath. It also supports loading
  * properties from XML files and decrypting encrypted values.
  *
- * <p>The default encoding for properties files is ISO-8859-1. This can be
+ * <p>The default encoding for properties files is UTF-8. This can be
  * overridden for all loading operations by setting the
  * "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.
  */
@@ -46,16 +48,12 @@ public class PropertiesLoaderUtils {
 
     private static final String ENCRYPTED_RESOURCE_NAME_SUFFIX = "encrypted.properties";
 
+    private static final Charset DEFAULT_ENCODING = StandardCharsets.UTF_8;
+
     /**
      * The system property key for specifying the default properties encoding.
      */
     public static final String PROPERTIES_ENCODING_PROPERTY = "aspectran.properties.encoding";
-
-    private static final String PROPERTIES_ENCODING;
-
-    static {
-        PROPERTIES_ENCODING = System.getProperty(PROPERTIES_ENCODING_PROPERTY);
-    }
 
     private static final Map<String, Properties> cache = new ConcurrentReferenceHashMap<>();
 
@@ -67,7 +65,7 @@ public class PropertiesLoaderUtils {
 
     /**
      * Load all properties from the specified class path resource, using the default
-     * class loader. The default encoding is ISO-8859-1, which can be overridden by
+     * class loader. The default encoding is UTF-8, which can be overridden by
      * the "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.
      * <p>Merges properties if more than one resource of the same name
      * is found in the class path.</p>
@@ -82,7 +80,7 @@ public class PropertiesLoaderUtils {
 
     /**
      * Load all properties from the specified class path resource, using the given
-     * class loader. The default encoding is ISO-8859-1, which can be overridden by
+     * class loader. The default encoding is UTF-8, which can be overridden by
      * the "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.
      * <p>Merges properties if more than one resource of the same name
      * is found in the class path.</p>
@@ -107,7 +105,7 @@ public class PropertiesLoaderUtils {
 
     /**
      * Load into the given properties from the specified class path resource.
-     * The default encoding is ISO-8859-1, which can be overridden by the
+     * The default encoding is UTF-8, which can be overridden by the
      * "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.
      * <p>Merges properties if more than one resource of the same name
      * is found in the class path.</p>
@@ -122,7 +120,7 @@ public class PropertiesLoaderUtils {
 
     /**
      * Load into the given properties from the specified class path resource.
-     * The default encoding is ISO-8859-1, which can be overridden by the
+     * The default encoding is UTF-8, which can be overridden by the
      * "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.
      * <p>Merges properties if more than one resource of the same name
      * is found in the class path.</p>
@@ -152,7 +150,7 @@ public class PropertiesLoaderUtils {
     }
 
     /**
-     * Load properties from the given InputStream. The default encoding is ISO-8859-1,
+     * Load properties from the given InputStream. The default encoding is UTF-8,
      * which can be overridden by the "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.
      * @param props the Properties instance to load into
      * @param resourceName the name of the class path resource
@@ -168,14 +166,14 @@ public class PropertiesLoaderUtils {
      * Load properties from the given InputStream, using the specified encoding.
      * <p>The encoding is determined with the following priority:
      * <ol>
-     *     <li>The "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.</li>
      *     <li>The {@code encoding} parameter provided to this method.</li>
-     *     <li>The default encoding, ISO-8859-1.</li>
+     *     <li>The "{@value #PROPERTIES_ENCODING_PROPERTY}" system property.</li>
+     *     <li>The default encoding, UTF-8.</li>
      * </ol>
      * @param props the Properties instance to load into
      * @param resourceName the name of the class path resource
      * @param inputStream the input stream to load from
-     * @param encoding the encoding to use if the system property is not set
+     * @param encoding the encoding to use (if {@code null} or empty, falls back to the system property or UTF-8)
      * @throws IOException if loading failed
      */
     public static void loadIntoProperties(Properties props, String resourceName, InputStream inputStream, String encoding)
@@ -186,14 +184,14 @@ public class PropertiesLoaderUtils {
         if (resourceName.endsWith(XML_FILE_EXTENSION)) {
             props.loadFromXML(inputStream);
         } else {
-            String actualEncoding = PROPERTIES_ENCODING;
+            String actualEncoding = StringUtils.emptyToNull(encoding);
             if (actualEncoding == null) {
-                actualEncoding = encoding;
+                actualEncoding = StringUtils.emptyToNull(SystemUtils.getProperty(PROPERTIES_ENCODING_PROPERTY));
             }
             if (actualEncoding != null) {
                 props.load(new InputStreamReader(inputStream, actualEncoding));
             } else {
-                props.load(inputStream);
+                props.load(new InputStreamReader(inputStream, DEFAULT_ENCODING));
             }
         }
         if (resourceName.endsWith(ENCRYPTED_RESOURCE_NAME_SUFFIX)) {

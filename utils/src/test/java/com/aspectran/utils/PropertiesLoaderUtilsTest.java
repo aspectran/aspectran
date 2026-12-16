@@ -15,11 +15,14 @@
  */
 package com.aspectran.utils;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,13 +44,38 @@ class PropertiesLoaderUtilsTest {
         System.out.println(encryptedPassword);
     }
 
+    @AfterEach
+    void clearPropertiesEncoding() {
+        System.clearProperty(PropertiesLoaderUtils.PROPERTIES_ENCODING_PROPERTY);
+    }
+
     @Test
     void testLoadProperties() throws IOException {
-        System.setProperty(PropertiesLoaderUtils.PROPERTIES_ENCODING_PROPERTY, "UTF-8");
+        System.clearProperty(PropertiesLoaderUtils.PROPERTIES_ENCODING_PROPERTY);
         Properties props = PropertiesLoaderUtils.loadProperties("test.encrypted.properties");
         assertEquals("Aspectran", props.getProperty("name"));
         assertEquals("1234", props.getProperty("passwd"));
         assertEquals("아스펙트란", props.getProperty("name_ko"));
+    }
+
+    @Test
+    void testEncodingPriorityAndDynamicOverride() throws IOException {
+        String isoValue = "café";
+        byte[] isoBytes = ("key=" + isoValue).getBytes(StandardCharsets.ISO_8859_1);
+
+        // 1. System property is applied dynamically when encoding parameter is null
+        System.setProperty(PropertiesLoaderUtils.PROPERTIES_ENCODING_PROPERTY, StandardCharsets.ISO_8859_1.name());
+        Properties props1 = new Properties();
+        PropertiesLoaderUtils.loadIntoProperties(props1, "test.properties",
+                new ByteArrayInputStream(isoBytes));
+        assertEquals(isoValue, props1.getProperty("key"));
+
+        // 2. Explicit encoding parameter takes precedence over system property
+        System.setProperty(PropertiesLoaderUtils.PROPERTIES_ENCODING_PROPERTY, StandardCharsets.UTF_8.name());
+        Properties props2 = new Properties();
+        PropertiesLoaderUtils.loadIntoProperties(props2, "test.properties",
+                new ByteArrayInputStream(isoBytes), StandardCharsets.ISO_8859_1.name());
+        assertEquals(isoValue, props2.getProperty("key"));
     }
 
 }
