@@ -111,6 +111,17 @@ public class RestRequest {
     }
 
     /**
+     * Creates a new {@link RestHttpClientBuilder} preconfigured with sensible defaults
+     * for REST API calls.
+     * @return a new {@link RestHttpClientBuilder}
+     * @since 9.9.0
+     */
+    @NonNull
+    public static RestHttpClientBuilder httpClientBuilder() {
+        return RestHttpClientBuilder.create();
+    }
+
+    /**
      * Sets the request configuration for this specific request.
      * This will override the default configuration set on the HttpClient.
      * @param requestConfig the request configuration

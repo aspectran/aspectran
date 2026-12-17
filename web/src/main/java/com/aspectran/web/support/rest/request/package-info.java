@@ -16,6 +16,8 @@
 /**
  * Contains classes for building and executing RESTful HTTP requests.
  * <p>The main class is {@link com.aspectran.web.support.rest.request.RestRequest},
- * a fluent client for making HTTP calls.</p>
+ * a fluent client for making HTTP calls, paired with
+ * {@link com.aspectran.web.support.rest.request.RestHttpClientBuilder} for
+ * configuring {@link org.apache.hc.client5.http.impl.classic.CloseableHttpClient} instances.</p>
  */
 package com.aspectran.web.support.rest.request;
