@@ -35,6 +35,7 @@ import org.junit.jupiter.api.TestInstance;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -94,7 +95,7 @@ class DefaultNettyServerTest {
             HttpGet request = new HttpGet("http://127.0.0.1:" + port + "/hello");
             String response = httpClient.execute(request, res -> {
                 assertEquals(200, res.getCode());
-                return EntityUtils.toString(res.getEntity()).trim();
+                return EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
             });
             assertTrue(response.contains("Hello Netty World!"), "Response should contain expected greeting");
         }
@@ -134,7 +135,7 @@ class DefaultNettyServerTest {
             HttpGet request = new HttpGet("http://127.0.0.1:" + port + "/redirect");
             String response = httpClient.execute(request, res -> {
                 assertEquals(200, res.getCode());
-                return EntityUtils.toString(res.getEntity()).trim();
+                return EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
             });
             assertTrue(response.contains("Hello Netty World!"));
         }
@@ -147,7 +148,7 @@ class DefaultNettyServerTest {
             request.setEntity(new UrlEncodedFormEntity(List.of(new BasicNameValuePair("msg", "AspectranNetty"))));
             String response = httpClient.execute(request, res -> {
                 assertEquals(200, res.getCode());
-                return EntityUtils.toString(res.getEntity()).trim();
+                return EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
             });
             assertEquals("Echo: AspectranNetty", response);
         }
@@ -159,7 +160,7 @@ class DefaultNettyServerTest {
             HttpGet request = new HttpGet("http://127.0.0.1:" + port + "/virtual-thread");
             String response = httpClient.execute(request, res -> {
                 assertEquals(200, res.getCode());
-                return EntityUtils.toString(res.getEntity()).trim();
+                return EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
             });
             assertTrue(response.contains("\"isVirtual\":true") || response.contains("\"isVirtual\": true"),
                     "Expected isVirtual:true in: " + response);
@@ -178,7 +179,7 @@ class DefaultNettyServerTest {
                 assertTrue(cookie.startsWith("JSESSIONID="));
                 String body;
                 try {
-                    body = EntityUtils.toString(res.getEntity()).trim();
+                    body = EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }
@@ -194,7 +195,7 @@ class DefaultNettyServerTest {
                 assertEquals(200, res.getCode());
                 String body;
                 try {
-                    body = EntityUtils.toString(res.getEntity()).trim();
+                    body = EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }
@@ -223,7 +224,7 @@ class DefaultNettyServerTest {
             String content = httpClient.execute(request, res -> {
                 assertEquals(200, res.getCode());
                 try {
-                    return EntityUtils.toString(res.getEntity()).trim();
+                    return EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }
@@ -239,7 +240,7 @@ class DefaultNettyServerTest {
             String content = httpClient.execute(request, res -> {
                 assertEquals(200, res.getCode());
                 try {
-                    return EntityUtils.toString(res.getEntity()).trim();
+                    return EntityUtils.toString(res.getEntity(), StandardCharsets.UTF_8, 65536).trim();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

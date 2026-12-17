@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -217,6 +218,26 @@ class RestRequestTest {
         assertNotNull(captured);
         assertEquals("myApp", captured.getFirstHeader("X-App-Id").getValue());
         assertTrue(captured.getFirstHeader(HttpHeaders.AUTHORIZATION).getValue().startsWith("Basic "));
+    }
+
+    @Test
+    void testMaxResultLength() throws IOException {
+        BasicClassicHttpResponse httpResponse = new BasicClassicHttpResponse(HttpStatus.SC_OK, "OK");
+        httpResponse.setEntity(new StringEntity("1234567890", ContentType.TEXT_PLAIN));
+        StubHttpClient stubClient = new StubHttpClient(httpResponse);
+
+        assertThrows(IllegalArgumentException.class, () -> new RestRequest(stubClient).maxResultLength(0));
+        assertThrows(IllegalArgumentException.class, () -> new RestRequest(stubClient).maxResultLength(-1));
+
+        RestResponse response = new RestRequest(stubClient)
+                .get()
+                .url("https://api.example.com/truncated")
+                .maxResultLength(5)
+                .retrieve();
+
+        assertInstanceOf(SuccessResponse.class, response);
+        SuccessResponse successResponse = (SuccessResponse) response;
+        assertEquals("12345", successResponse.getData().getData());
     }
 
 }

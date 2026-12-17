@@ -99,6 +99,8 @@ public class RestRequest {
 
     private String content;
 
+    private int maxResultLength = Integer.MAX_VALUE;
+
     /**
      * Instantiates a new RestRequest with the given HttpClient.
      * @param httpClient the {@link CloseableHttpClient} to use for executing requests
@@ -289,6 +291,18 @@ public class RestRequest {
      */
     public RestRequest content(String content) {
         this.content = content;
+        return this;
+    }
+
+    /**
+     * Sets the maximum number of characters to read from the response entity.
+     * Defaults to {@link Integer#MAX_VALUE}.
+     * @param maxResultLength the maximum result length (must be positive)
+     * @return this {@code RestRequest} for fluent chaining
+     */
+    public RestRequest maxResultLength(int maxResultLength) {
+        Assert.isTrue(maxResultLength > 0, "maxResultLength must be positive");
+        this.maxResultLength = maxResultLength;
         return this;
     }
 
@@ -494,7 +508,7 @@ public class RestRequest {
             final int statusCode = response.getCode();
             ContentType responseContentType = (entity != null && entity.getContentType() != null ?
                     ContentType.parseLenient(entity.getContentType()) : null);
-            String data = (entity != null ? EntityUtils.toString(entity) : null);
+            String data = (entity != null ? EntityUtils.toString(entity, StandardCharsets.UTF_8, maxResultLength) : null);
             if (data != null) {
                 data = data.trim();
             }

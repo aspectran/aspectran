@@ -35,6 +35,7 @@ import org.slf4j.MDC;
 
 import java.io.File;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.util.HashMap;
@@ -116,7 +117,7 @@ class NettyLoggingGroupTest {
             HttpGet get = new HttpGet("http://127.0.0.1:" + port + "/api/logging-group");
             String body = client.execute(get, response -> {
                 assertEquals(200, response.getCode());
-                return EntityUtils.toString(response.getEntity());
+                return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
             });
             assertEquals("api", body, "Default logging group should match context name 'api'");
         }
@@ -128,7 +129,7 @@ class NettyLoggingGroupTest {
             HttpGet get = new HttpGet("http://127.0.0.1:" + port + "/admin/logging-group");
             String body = client.execute(get, response -> {
                 assertEquals(200, response.getCode());
-                return EntityUtils.toString(response.getEntity());
+                return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
             });
             assertEquals("admin", body, "Default logging group should match context name 'admin'");
         }
@@ -140,7 +141,7 @@ class NettyLoggingGroupTest {
             HttpGet get = new HttpGet("http://127.0.0.1:" + port + "/logging-group");
             String body = client.execute(get, response -> {
                 assertEquals(200, response.getCode());
-                return EntityUtils.toString(response.getEntity());
+                return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
             });
             assertEquals("root", body, "Default logging group should match root context name 'root'");
         }
@@ -152,7 +153,7 @@ class NettyLoggingGroupTest {
             HttpGet get = new HttpGet("http://127.0.0.1:" + port + "/api/special/logging-group");
             String body = client.execute(get, response -> {
                 assertEquals(200, response.getCode());
-                return EntityUtils.toString(response.getEntity());
+                return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
             });
             assertEquals("special", body, "Pattern override should take precedence over context name");
         }

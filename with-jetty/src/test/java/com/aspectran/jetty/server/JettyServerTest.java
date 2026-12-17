@@ -31,6 +31,7 @@ import org.junit.jupiter.api.TestInstance;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import static com.aspectran.core.context.config.AspectranConfig.BASE_PATH_PROPERTY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -72,7 +73,7 @@ class JettyServerTest {
 
         try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
             HttpGet request = new HttpGet("http://127.0.0.1:8099/hello_jsp");
-            result2 = httpClient.execute(request, response -> EntityUtils.toString(response.getEntity()).trim());
+            result2 = httpClient.execute(request, response -> EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536).trim());
         }
 
         assertEquals(result1, result2);

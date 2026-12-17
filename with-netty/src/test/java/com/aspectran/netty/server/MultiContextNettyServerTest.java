@@ -30,6 +30,7 @@ import org.junit.jupiter.api.TestInstance;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -76,7 +77,7 @@ class MultiContextNettyServerTest {
             HttpGet request = new HttpGet("http://127.0.0.1:" + port + "/hello");
             httpClient.execute(request, response -> {
                 assertEquals(200, response.getCode());
-                String body = EntityUtils.toString(response.getEntity());
+                String body = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
                 assertTrue(body.contains("Hello from Root!"), "Expected root message, got: " + body);
                 return null;
             });
@@ -89,7 +90,7 @@ class MultiContextNettyServerTest {
             HttpGet request = new HttpGet("http://127.0.0.1:" + port + "/api/ping");
             httpClient.execute(request, response -> {
                 assertEquals(200, response.getCode());
-                String body = EntityUtils.toString(response.getEntity());
+                String body = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
                 assertTrue(body.contains("\"status\"") && body.contains("\"ok\""), "Expected status ok, got: " + body);
                 return null;
             });
@@ -97,7 +98,7 @@ class MultiContextNettyServerTest {
             HttpGet infoRequest = new HttpGet("http://127.0.0.1:" + port + "/api/info");
             httpClient.execute(infoRequest, response -> {
                 assertEquals(200, response.getCode());
-                String body = EntityUtils.toString(response.getEntity());
+                String body = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
                 assertTrue(body.contains("\"1.0.0\""), "Expected version 1.0.0, got: " + body);
                 return null;
             });
@@ -110,7 +111,7 @@ class MultiContextNettyServerTest {
             HttpGet request = new HttpGet("http://127.0.0.1:" + port + "/admin/dashboard");
             httpClient.execute(request, response -> {
                 assertEquals(200, response.getCode());
-                String body = EntityUtils.toString(response.getEntity());
+                String body = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8, 65536);
                 assertTrue(body.contains("Admin Dashboard"), "Expected admin dashboard, got: " + body);
                 return null;
             });
