@@ -15,6 +15,8 @@
  */
 package com.aspectran.jpa;
 
+import com.aspectran.core.activity.Activity;
+import com.aspectran.core.activity.process.action.Executable;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
 import com.aspectran.core.context.ActivityContext;
@@ -30,6 +32,7 @@ import com.aspectran.core.context.rule.type.PointcutType;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ToStringBuilder;
 import jakarta.persistence.EntityManagerFactory;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -65,6 +68,8 @@ public class EntityManagerAdviceRegister {
     private String[] includeMethodNamePatterns;
 
     private String[] excludeMethodNamePatterns;
+
+    private boolean readOnly;
 
     /**
      * Instantiates a new EntityManagerAdviceRegister.
@@ -120,6 +125,14 @@ public class EntityManagerAdviceRegister {
      */
     public void setExcludeMethodNamePatterns(String[] excludeMethodNamePatterns) {
         this.excludeMethodNamePatterns = excludeMethodNamePatterns;
+    }
+
+    /**
+     * Sets whether to enable read-only mode for the managed {@link jakarta.persistence.EntityManager}.
+     * @param readOnly {@code true} to enable read-only mode, {@code false} otherwise
+     */
+    public void setReadOnly(boolean readOnly) {
+        this.readOnly = readOnly;
     }
 
     public void register() {
@@ -183,9 +196,28 @@ public class EntityManagerAdviceRegister {
 
         aspectRule.setJoinpointRule(joinpointRule);
 
+        ToStringBuilder adviceDesc = new ToStringBuilder();
+        adviceDesc.appendForce("readOnly", readOnly);
+        if (entityManagerFactoryBeanId != null) {
+            adviceDesc.append("entityManagerFactoryBeanId", entityManagerFactoryBeanId);
+        }
+
         AdviceRule beforeAdviceRule = aspectRule.newBeforeAdviceRule();
-        beforeAdviceRule.setAdviceAction("new EntityManagerAdvice()", activity ->
-                new EntityManagerAdvice(entityManagerFactory));
+        beforeAdviceRule.setAdviceAction(new Executable() {
+            @Override
+            public Object execute(Activity activity) {
+                EntityManagerAdvice entityManagerAdvice = new EntityManagerAdvice(entityManagerFactory);
+                if (readOnly) {
+                    entityManagerAdvice.setReadOnly(true);
+                }
+                return entityManagerAdvice;
+            }
+
+            @Override
+            public void toString(@NonNull ToStringBuilder tsb) {
+                tsb.append("entityManager", adviceDesc);
+            }
+        });
 
         AdviceRule afterAdviceRule = aspectRule.newAfterAdviceRule();
         afterAdviceRule.setAdviceAction("EntityManagerAdvice.commit()", activity -> {

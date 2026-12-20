@@ -15,7 +15,6 @@
  */
 package com.aspectran.jpa;
 
-import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.utils.Assert;
 import org.jspecify.annotations.NonNull;
@@ -54,30 +53,12 @@ public class DefaultEntityManagerAgent extends AbstractEntityManagerProvider imp
     @Override
     @NonNull
     public EntityManagerAdvice getEntityManagerAdvice() {
-        Activity currentActivity = getAvailableActivity();
-        checkTransactional(currentActivity);
-        EntityManagerAdvice entityManagerAdvice = currentActivity.getAvailableAdvice(txAspectId);
-        if (entityManagerAdvice == null) {
-            if (getAspectRuleRegistry().getAspectRule(txAspectId) == null) {
-                throw new IllegalArgumentException("Aspect '" + txAspectId +
-                        "' handling EntityManagerAdvice is not registered");
-            }
-            throw new IllegalStateException("No transactional context found for the current activity; " +
-                    "ensure the activity is advised by aspect '" + txAspectId + "'");
-        }
-        return entityManagerAdvice;
+        return resolveEntityManagerAdvice(txAspectId);
     }
 
     @Override
     public void initialize() {
-        if (!getAspectRuleRegistry().contains(txAspectId)) {
-            EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
-            register.setTxAspectId(txAspectId);
-            register.setEntityManagerFactoryBeanId(getEntityManagerFactoryBeanId());
-            register.setTargetBeanId(getTargetBeanId());
-            register.setTargetBeanClass(getTargetBeanClass());
-            register.register();
-        }
+        registerEntityManagerAdvice(txAspectId, getEntityManagerFactoryBeanId(), isReadOnly(), null, null);
         setInitialized(true);
     }
 

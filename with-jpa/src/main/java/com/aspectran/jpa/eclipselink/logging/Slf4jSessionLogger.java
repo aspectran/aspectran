@@ -27,52 +27,46 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * <p>
- * This is a wrapper class for SLF4J. It is used when messages need to be logged
- * through SLF4J.
- * </p>
- * <p>
- * Use the following configuration for using SLF4J with EclipseLink
- * <code>eclipselink.logging.logger</code> and the value
- * <code>org.eclipse.persistence.logging.Slf4jSessionLogger</code>
- * </p>
- * <p>
- * Use the following categories from EclipseLink
+ * <p>This is a wrapper class for SLF4J. It is used when messages need to be logged
+ * through SLF4J.</p>
+ *
+ * <p>Use the following configuration for using SLF4J with EclipseLink:
+ * {@code eclipselink.logging.logger} and the value
+ * {@code com.aspectran.jpa.eclipselink.logging.Slf4jSessionLogger}</p>
+ *
+ * <p>Use the following categories from EclipseLink
  * (eclipselink.logging.timestamp, eclipselink.logging.thread,
  * eclipselink.logging.session, eclipselink.logging.connection,
- * eclipselink.logging.parameters).
- * <p>
- * Logging categories available are:
- * </p>
+ * eclipselink.logging.parameters).</p>
+ *
+ * <p>Logging categories available are:</p>
  * <ul>
- * <li>org.eclipse.persistence.logging.default
- * <li>org.eclipse.persistence.logging.sql
- * <li>org.eclipse.persistence.logging.transaction
- * <li>org.eclipse.persistence.logging.event
- * <li>org.eclipse.persistence.logging.connection
- * <li>org.eclipse.persistence.logging.query
- * <li>org.eclipse.persistence.logging.cache
- * <li>org.eclipse.persistence.logging.propagation
- * <li>org.eclipse.persistence.logging.sequencing
- * <li>org.eclipse.persistence.logging.ejb
- * <li>org.eclipse.persistence.logging.ejb_or_metadata
- * <li>org.eclipse.persistence.logging.weaver
- * <li>org.eclipse.persistence.logging.properties
- * <li>org.eclipse.persistence.logging.server
+ * <li>org.eclipse.persistence.logging.default</li>
+ * <li>org.eclipse.persistence.logging.sql</li>
+ * <li>org.eclipse.persistence.logging.transaction</li>
+ * <li>org.eclipse.persistence.logging.event</li>
+ * <li>org.eclipse.persistence.logging.connection</li>
+ * <li>org.eclipse.persistence.logging.query</li>
+ * <li>org.eclipse.persistence.logging.cache</li>
+ * <li>org.eclipse.persistence.logging.propagation</li>
+ * <li>org.eclipse.persistence.logging.sequencing</li>
+ * <li>org.eclipse.persistence.logging.ejb</li>
+ * <li>org.eclipse.persistence.logging.ejb_or_metadata</li>
+ * <li>org.eclipse.persistence.logging.weaver</li>
+ * <li>org.eclipse.persistence.logging.properties</li>
+ * <li>org.eclipse.persistence.logging.server</li>
  * </ul>
- * <p>
- * Mapping of Java Log Level to SLF4J Log Level:
- * </p>
+ *
+ * <p>Mapping of Java Log Level to SLF4J Log Level:</p>
  * <ul>
- * <li>ALL,FINER,FINEST -> TRACE
- * <li>FINE -> DEBUG
- * <li>CONFIG,INFO -> INFO
- * <li>WARNING -> WARN
- * <li>SEVERE -> ERROR
+ * <li>ALL,FINER,FINEST -> TRACE</li>
+ * <li>FINE -> DEBUG</li>
+ * <li>CONFIG,INFO -> INFO</li>
+ * <li>WARNING -> WARN</li>
+ * <li>SEVERE -> ERROR</li>
  * </ul>
- * <p>
- * Usage Example:
- * </p>
+ *
+ * <p>Usage Example:</p>
  * <code>properties.put(PersistenceUnitProperties.LOGGING_LOGGER, Slf4jSessionLogger.class.getName());</code>
  */
 public class Slf4jSessionLogger extends AbstractSessionLog {
@@ -83,24 +77,11 @@ public class Slf4jSessionLogger extends AbstractSessionLog {
 
     public static final String DEFAULT_ECLIPSELINK_NAMESPACE = ECLIPSELINK_NAMESPACE + "." + DEFAULT_CATEGORY;
 
-    private static final Map<Integer, LogLevel> MAP_LEVELS = new HashMap<>();
-
-    private final Map<String, Logger> categoryLoggers = new HashMap<>();
-
-    static {
-        MAP_LEVELS.put(SessionLog.ALL, LogLevel.TRACE);
-        MAP_LEVELS.put(SessionLog.FINEST, LogLevel.TRACE);
-        MAP_LEVELS.put(SessionLog.FINER, LogLevel.TRACE);
-        MAP_LEVELS.put(SessionLog.FINE, LogLevel.DEBUG);
-        MAP_LEVELS.put(SessionLog.CONFIG, LogLevel.INFO);
-        MAP_LEVELS.put(SessionLog.INFO, LogLevel.INFO);
-        MAP_LEVELS.put(SessionLog.WARNING, LogLevel.WARN);
-        MAP_LEVELS.put(SessionLog.SEVERE, LogLevel.ERROR);
-    }
+    private final Map<String, Logger> categoryLoggers;
 
     public Slf4jSessionLogger() {
         super();
-        createCategoryLoggers();
+        this.categoryLoggers = createCategoryLoggers();
     }
 
     @Override
@@ -113,12 +94,14 @@ public class Slf4jSessionLogger extends AbstractSessionLog {
             message.append(formatMessage(entry));
             Logger logger = getLogger(entry.getNameSpace());
             LogLevel logLevel = getLogLevel(entry.getLevel());
+            Throwable throwable = (entry.hasException() && shouldLogExceptionStackTrace() ? entry.getException() : null);
             switch (logLevel) {
-                case TRACE -> logger.trace(message.toString());
-                case DEBUG -> logger.debug(message.toString());
-                case INFO -> logger.info(message.toString());
-                case WARN -> logger.warn(message.toString());
-                case ERROR -> logger.error(message.toString());
+                case TRACE -> logger.trace(message.toString(), throwable);
+                case DEBUG -> logger.debug(message.toString(), throwable);
+                case INFO -> logger.info(message.toString(), throwable);
+                case WARN -> logger.warn(message.toString(), throwable);
+                case ERROR -> logger.error(message.toString(), throwable);
+                case OFF -> { }
             }
         }
     }
@@ -133,77 +116,72 @@ public class Slf4jSessionLogger extends AbstractSessionLog {
             case INFO -> logger.isInfoEnabled();
             case WARN -> logger.isWarnEnabled();
             case ERROR -> logger.isErrorEnabled();
-            default -> true;
+            case OFF -> false;
         };
     }
 
     @Override
     public boolean shouldLog(int level) {
-        return shouldLog(level, "default");
+        return shouldLog(level, DEFAULT_CATEGORY);
     }
 
     /**
-     * Initialize loggers eagerly
+     * Initialize category loggers eagerly as an unmodifiable map.
      */
-    private void createCategoryLoggers() {
+    private static @NonNull Map<String, Logger> createCategoryLoggers() {
+        Map<String, Logger> loggers = new HashMap<>(SessionLog.loggerCatagories.length + 1);
         for (String category : SessionLog.loggerCatagories) {
-            addLogger(category, ECLIPSELINK_NAMESPACE + "." + category);
+            loggers.put(category, LoggerFactory.getLogger(ECLIPSELINK_NAMESPACE + "." + category));
         }
-        // Logger default para cuando no hay categoría.
-        addLogger(DEFAULT_CATEGORY, DEFAULT_ECLIPSELINK_NAMESPACE);
+        // Default logger when no category is specified
+        loggers.put(DEFAULT_CATEGORY, LoggerFactory.getLogger(DEFAULT_ECLIPSELINK_NAMESPACE));
+        return Map.copyOf(loggers);
     }
 
     /**
-     * INTERNAL: Add Logger to the categoryLoggers.
-     */
-    private void addLogger(String loggerCategory, String loggerNameSpace) {
-        categoryLoggers.put(loggerCategory, LoggerFactory.getLogger(loggerNameSpace));
-    }
-
-    /**
-     * INTERNAL: Return the Logger for the given category
+     * INTERNAL: Return the Logger for the given category.
      */
     private Logger getLogger(String category) {
-        if (StringUtils.isEmpty(category) || !categoryLoggers.containsKey(category)) {
-            category = DEFAULT_CATEGORY;
+        if (StringUtils.isEmpty(category)) {
+            return categoryLoggers.get(DEFAULT_CATEGORY);
         }
-        return categoryLoggers.get(category);
+        Logger logger = categoryLoggers.get(category);
+        return (logger != null ? logger : categoryLoggers.get(DEFAULT_CATEGORY));
     }
 
     /**
-     * Return the corresponding Slf4j Level for a given EclipseLink level.
+     * Return the corresponding SLF4J log level for a given EclipseLink level.
      */
-    private LogLevel getLogLevel(Integer level) {
-        LogLevel logLevel = MAP_LEVELS.get(level);
-        if (logLevel == null) {
-            logLevel = LogLevel.OFF;
-        }
-        return logLevel;
+    private static LogLevel getLogLevel(int level) {
+        return switch (level) {
+            case SessionLog.ALL, SessionLog.FINEST, SessionLog.FINER -> LogLevel.TRACE;
+            case SessionLog.FINE -> LogLevel.DEBUG;
+            case SessionLog.CONFIG, SessionLog.INFO -> LogLevel.INFO;
+            case SessionLog.WARNING -> LogLevel.WARN;
+            case SessionLog.SEVERE -> LogLevel.ERROR;
+            default -> LogLevel.OFF;
+        };
     }
 
-    protected StringBuilder getSupplementDetailStringBuilder(SessionLogEntry entry) {
+    protected StringBuilder getSupplementDetailStringBuilder(@NonNull SessionLogEntry entry) {
         if (!shouldLogExceptionStackTrace() && entry.hasException()) {
             return null;
         }
         StringBuilder builder = new StringBuilder();
         if (shouldPrintSession() && entry.getSessionId() != null) {
-            builder.append("Session(").append(entry.getSessionId()).append(")");
-            builder.append("--");
+            builder.append("Session(").append(entry.getSessionId()).append(")--");
         }
         if (entry.hasException()) {
-            builder.append(entry.getException());
+            builder.append(entry.getException()).append("--");
         } else {
             if (shouldPrintConnection() && entry.getConnectionId() != null) {
-                builder.append("Connection(").append(entry.getConnectionId()).append(")");
-                builder.append("--");
+                builder.append("Connection(").append(entry.getConnectionId()).append(")--");
             }
             if (entry.getSourceClassName() != null) {
-                builder.append(entry.getSourceClassName());
-                builder.append("--");
+                builder.append(entry.getSourceClassName()).append("--");
             }
             if (entry.getSourceMethodName() != null) {
-                builder.append(entry.getSourceMethodName());
-                builder.append("--");
+                builder.append(entry.getSourceMethodName()).append("--");
             }
         }
         return builder;

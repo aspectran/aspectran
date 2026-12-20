@@ -21,7 +21,6 @@ import com.aspectran.test.AspectranTest;
         rules = "com/aspectran/jpa/test/routing/routing-test-context.xml",
         profiles = {"h2", "eclipselink"},
         basePackages = {
-                "com.aspectran.jpa.common",
                 "com.aspectran.jpa.test"
         }
 )

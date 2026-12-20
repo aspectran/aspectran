@@ -10,6 +10,7 @@
         <argument>readOnlyTxAspect</argument>
         <property name="targetBeanId">readOnlyEntityManager</property>
         <property name="entityManagerFactoryBeanId">readOnlyEntityManagerFactory</property>
+        <property name="readOnly" valueType="boolean">true</property>
     </bean>
 
     <bean id="readOnlyDao" class="com.aspectran.jpa.test.routing.dao.JpaTestDao">
@@ -22,10 +23,20 @@
         <argument>intelligentReadOnlyTxAspect</argument>
         <property name="targetBeanId">intelligentRoutingEntityManager</property>
         <property name="entityManagerFactoryBeanId">entityManagerFactory</property>
+        <property name="replicaEntityManagerFactoryBeanId">readOnlyEntityManagerFactory</property>
     </bean>
 
     <bean id="intelligentDao" class="com.aspectran.jpa.test.routing.dao.JpaTestDao">
         <argument>#{intelligentRoutingEntityManager}</argument>
+    </bean>
+
+    <!-- Querydsl Intelligent Routing -->
+    <bean id="intelligentRoutingEntityQuery" class="com.aspectran.jpa.querydsl.routing.RoutingEntityQuery">
+        <argument>queryTxAspect</argument>
+        <argument>queryReadOnlyTxAspect</argument>
+        <property name="targetBeanId">intelligentRoutingEntityQuery</property>
+        <property name="entityManagerFactoryBeanId">entityManagerFactory</property>
+        <property name="replicaEntityManagerFactoryBeanId">readOnlyEntityManagerFactory</property>
     </bean>
 
     <!-- Test EntityManager with single transaction (no routing) -->

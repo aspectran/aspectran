@@ -15,11 +15,9 @@
  */
 package com.aspectran.jpa.routing;
 
-import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.jpa.AbstractEntityManagerProvider;
 import com.aspectran.jpa.EntityManagerAdvice;
-import com.aspectran.jpa.EntityManagerAdviceRegister;
 import com.aspectran.utils.Assert;
 import org.jspecify.annotations.NonNull;
 
@@ -42,30 +40,16 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
     };
 
     /** Method name patterns for management that do not require transactional advice. */
-    public static final String[] MANAGEMENT_METHOD_PATTERNS = {
-            "getCriteria*",
-            "getCache*Mode",
-            "getEntityGraph*",
-            "getMetamodel",
-            "getTransaction",
-            "getDelegate",
-            "getProperties",
-            "getFlushMode",
-            "set*",
-            "is*",
-            "close",
-            "flush",
-            "clear",
-            "detach",
-            "contains",
-            "unwrap",
-            "createEntityGraph",
-            "*WithConnection"
-    };
+    public static final String[] MANAGEMENT_METHOD_PATTERNS =
+            AbstractEntityManagerProvider.MANAGEMENT_METHOD_PATTERNS;
 
     private final String primaryAspectId;
 
     private final String replicaAspectId;
+
+    private String replicaEntityManagerFactoryBeanId;
+
+    private String[] readOnlyMethodPatterns;
 
     /**
      * Instantiates a new RoutingEntityManagerAgent.
@@ -95,57 +79,63 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
         return replicaAspectId;
     }
 
+    /**
+     * Returns the bean ID of the {@link jakarta.persistence.EntityManagerFactory}
+     * used for the replica aspect.
+     * @return the replica EntityManagerFactory bean ID, or {@code null} to fall back
+     *         to {@link #getEntityManagerFactoryBeanId()}
+     */
+    public String getReplicaEntityManagerFactoryBeanId() {
+        return replicaEntityManagerFactoryBeanId;
+    }
+
+    /**
+     * Sets the bean ID of the {@link jakarta.persistence.EntityManagerFactory}
+     * to use for the replica aspect.
+     * @param replicaEntityManagerFactoryBeanId the replica EntityManagerFactory bean ID
+     */
+    public void setReplicaEntityManagerFactoryBeanId(String replicaEntityManagerFactoryBeanId) {
+        checkNotInitialized();
+        this.replicaEntityManagerFactoryBeanId = replicaEntityManagerFactoryBeanId;
+    }
+
+    /**
+     * Returns the method name patterns routed to the replica aspect.
+     * @return the read-only method name patterns, or {@code null} if using defaults
+     */
+    public String[] getReadOnlyMethodPatterns() {
+        return (readOnlyMethodPatterns != null ? readOnlyMethodPatterns.clone() : null);
+    }
+
+    /**
+     * Sets custom method name patterns to route to the replica aspect.
+     * @param readOnlyMethodPatterns the read-only method name patterns
+     */
+    public void setReadOnlyMethodPatterns(String... readOnlyMethodPatterns) {
+        checkNotInitialized();
+        this.readOnlyMethodPatterns = (readOnlyMethodPatterns != null ? readOnlyMethodPatterns.clone() : null);
+    }
+
     @Override
     @NonNull
     public EntityManagerAdvice getEntityManagerAdvice() {
-        Activity currentActivity = getAvailableActivity();
-        checkTransactional(currentActivity);
-
-        EntityManagerAdvice primaryAdvice = currentActivity.getAvailableAdvice(primaryAspectId);
-        if (primaryAdvice != null && primaryAdvice.isOpen()) {
-            return primaryAdvice;
-        }
-
-        EntityManagerAdvice replicaAdvice = currentActivity.getAvailableAdvice(replicaAspectId);
-        if (replicaAdvice != null && replicaAdvice.isOpen()) {
-            return replicaAdvice;
-        }
-
-        EntityManagerAdvice entityManagerAdvice = (primaryAdvice != null ? primaryAdvice : replicaAdvice);
-        if (entityManagerAdvice == null) {
-            throw new IllegalStateException("No transactional context found for the current activity; " +
-                    "ensure the activity is advised by aspect '" + primaryAspectId + "' or '" + replicaAspectId + "'");
-        }
-        return entityManagerAdvice;
+        return resolveRoutingEntityManagerAdvice(primaryAspectId, replicaAspectId);
     }
 
     @Override
     public void initialize() {
-        if (!getAspectRuleRegistry().contains(primaryAspectId)) {
-            EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
-            register.setTxAspectId(primaryAspectId);
-            register.setEntityManagerFactoryBeanId(getEntityManagerFactoryBeanId());
-            register.setTargetBeanId(getTargetBeanId());
-            register.setTargetBeanClass(getTargetBeanClass());
+        String[] readOnlyPatterns = (readOnlyMethodPatterns != null && readOnlyMethodPatterns.length > 0 ?
+                readOnlyMethodPatterns : DEFAULT_READONLY_METHOD_PATTERNS);
+        String[] excludePatterns = combinePatterns(readOnlyPatterns, MANAGEMENT_METHOD_PATTERNS);
 
-            String[] excludeMethodNamePatterns = new String[DEFAULT_READONLY_METHOD_PATTERNS.length + MANAGEMENT_METHOD_PATTERNS.length];
-            System.arraycopy(DEFAULT_READONLY_METHOD_PATTERNS, 0, excludeMethodNamePatterns, 0, DEFAULT_READONLY_METHOD_PATTERNS.length);
-            System.arraycopy(MANAGEMENT_METHOD_PATTERNS, 0, excludeMethodNamePatterns, DEFAULT_READONLY_METHOD_PATTERNS.length, MANAGEMENT_METHOD_PATTERNS.length);
-            register.setExcludeMethodNamePatterns(excludeMethodNamePatterns);
+        registerEntityManagerAdvice(primaryAspectId, getEntityManagerFactoryBeanId(),
+                isReadOnly(), null, excludePatterns);
 
-            register.register();
-        }
-        if (!getAspectRuleRegistry().contains(replicaAspectId)) {
-            EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
-            register.setTxAspectId(replicaAspectId);
-            register.setEntityManagerFactoryBeanId(getEntityManagerFactoryBeanId());
-            register.setTargetBeanId(getTargetBeanId());
-            register.setTargetBeanClass(getTargetBeanClass());
+        String replicaFactoryBeanId = (replicaEntityManagerFactoryBeanId != null ?
+                replicaEntityManagerFactoryBeanId : getEntityManagerFactoryBeanId());
+        registerEntityManagerAdvice(replicaAspectId, replicaFactoryBeanId,
+                true, readOnlyPatterns, null);
 
-            register.setIncludeMethodNamePatterns(DEFAULT_READONLY_METHOD_PATTERNS);
-
-            register.register();
-        }
         setInitialized(true);
     }
 

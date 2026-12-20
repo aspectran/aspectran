@@ -289,7 +289,7 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
 
     @Advisable
     @Override
-    public Query createQuery(CriteriaUpdate updateQuery) {
+    public Query createQuery(CriteriaUpdate<?> updateQuery) {
         assertNotReadOnly();
         getEntityManagerAdvice().transactional();
         return getEntityManager().createQuery(updateQuery);
@@ -297,7 +297,7 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
 
     @Advisable
     @Override
-    public Query createQuery(CriteriaDelete deleteQuery) {
+    public Query createQuery(CriteriaDelete<?> deleteQuery) {
         assertNotReadOnly();
         getEntityManagerAdvice().transactional();
         return getEntityManager().createQuery(deleteQuery);
@@ -340,7 +340,7 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
 
     @Advisable
     @Override
-    public Query createNativeQuery(String sqlString, Class resultClass) {
+    public <T> Query createNativeQuery(String sqlString, Class<T> resultClass) {
         getEntityManagerAdvice().transactional();
         return getEntityManager().createNativeQuery(sqlString, resultClass);
     }
@@ -368,7 +368,7 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
 
     @Advisable
     @Override
-    public StoredProcedureQuery createStoredProcedureQuery(String procedureName, Class... resultClasses) {
+    public StoredProcedureQuery createStoredProcedureQuery(String procedureName, Class<?>... resultClasses) {
         getEntityManagerAdvice().transactional();
         return getEntityManager().createStoredProcedureQuery(procedureName, resultClasses);
     }
@@ -409,13 +409,14 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Advisable
     @Override
     public void close() {
-        getEntityManager().close();
+        getEntityManagerAdvice().close(true);
     }
 
     @Advisable
     @Override
     public boolean isOpen() {
-        return getEntityManager().isOpen();
+        EntityManagerAdvice advice = getEntityManagerAdvice();
+        return (advice.isOpen() && advice.getEntityManager().isOpen());
     }
 
     @Advisable
@@ -427,13 +428,13 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Advisable
     @Override
     public CriteriaBuilder getCriteriaBuilder() {
-        return getEntityManager().getCriteriaBuilder();
+        return getEntityManagerFactory().getCriteriaBuilder();
     }
 
     @Advisable
     @Override
     public Metamodel getMetamodel() {
-        return getEntityManager().getMetamodel();
+        return getEntityManagerFactory().getMetamodel();
     }
 
     @Advisable
@@ -463,20 +464,23 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Advisable
     @Override
     public <C> void runWithConnection(ConnectionConsumer<C> action) {
+        getEntityManagerAdvice().transactional();
         getEntityManager().runWithConnection(action);
     }
 
     @Advisable
     @Override
     public <C, T> T callWithConnection(ConnectionFunction<C, T> function) {
+        getEntityManagerAdvice().transactional();
         return getEntityManager().callWithConnection(function);
     }
 
     /**
      * Asserts that the current transactional context is not read-only.
      * <p>If a {@code @Hint(type = "transactional", value = "readOnly: true")} is present
-     * in the current activity, throws an {@link IllegalStateException} to prevent
-     * data modification operations from executing.</p>
+     * in the current activity or the resolved {@link EntityManagerAdvice} is configured
+     * as read-only, throws an {@link IllegalStateException} to prevent data modification
+     * operations from executing.</p>
      * @throws IllegalStateException if the context is read-only
      */
     protected void assertNotReadOnly() {
@@ -484,6 +488,10 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
         if (hint != null && hint.getBoolean("readOnly", false)) {
             throw new IllegalStateException("Data modification operations (persist, merge, remove, etc.) " +
                     "are not allowed within a read-only transactional hint.");
+        }
+        if (getEntityManagerAdvice().isReadOnly()) {
+            throw new IllegalStateException("Data modification operations (persist, merge, remove, etc.) " +
+                    "are not allowed within a read-only transactional context.");
         }
     }
 

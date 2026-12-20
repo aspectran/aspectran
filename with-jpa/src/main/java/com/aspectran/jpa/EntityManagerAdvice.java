@@ -15,10 +15,12 @@
  */
 package com.aspectran.jpa;
 
+import com.aspectran.utils.Assert;
 import com.aspectran.utils.ObjectUtils;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
+import jakarta.persistence.FlushModeType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,11 +34,11 @@ import org.slf4j.LoggerFactory;
  * <p>Key features:</p>
  * <ul>
  *   <li>Lazy session initialization via {@link #getEntityManager()}</li>
+ *   <li>Support for read-only mode (using {@link FlushModeType#COMMIT} and skipping commits)</li>
  *   <li>Automatic transaction management via {@link #transactional()}</li>
  *   <li>Automatic commit and rollback based on method execution outcomes</li>
  * </ul>
  *
- * @author Juho Jeong
  * @since 2015. 04. 03.
  */
 public class EntityManagerAdvice {
@@ -46,6 +48,8 @@ public class EntityManagerAdvice {
     private final EntityManagerFactory entityManagerFactory;
 
     private EntityManager entityManager;
+
+    private boolean readOnly;
 
     /**
      * Flag indicating whether the EntityManager was closed by external logic.
@@ -61,6 +65,23 @@ public class EntityManagerAdvice {
      */
     public EntityManagerAdvice(EntityManagerFactory entityManagerFactory) {
         this.entityManagerFactory = entityManagerFactory;
+    }
+
+    /**
+     * Returns whether this advice is in read-only mode.
+     * @return {@code true} if read-only mode is enabled, {@code false} otherwise
+     */
+    public boolean isReadOnly() {
+        return readOnly;
+    }
+
+    /**
+     * Sets whether this advice should operate in read-only mode.
+     * @param readOnly {@code true} to enable read-only mode, {@code false} otherwise
+     */
+    public void setReadOnly(boolean readOnly) {
+        ensureNotOpen();
+        this.readOnly = readOnly;
     }
 
     /**
@@ -96,10 +117,14 @@ public class EntityManagerAdvice {
     private void doOpen() {
         if (entityManager == null) {
             entityManager = entityManagerFactory.createEntityManager();
+            if (readOnly) {
+                entityManager.setFlushMode(FlushModeType.COMMIT);
+            }
 
             if (logger.isTraceEnabled()) {
-                logger.trace((arbitrarilyClosed ? "Reopen " : "Open ") +
-                        ObjectUtils.simpleIdentityToString(entityManager));
+                logger.trace("{}{}{}", arbitrarilyClosed ? "Reopen " : "Open ",
+                        ObjectUtils.simpleIdentityToString(entityManager),
+                        readOnly ? " (readOnly)" : "");
             }
 
             arbitrarilyClosed = false;
@@ -120,16 +145,19 @@ public class EntityManagerAdvice {
      */
     public void close(boolean arbitrarily) {
         if (entityManager != null) {
-            rollbackTransaction();
-
+            EntityManager em = entityManager;
             arbitrarilyClosed = arbitrarily;
-            entityManager.close();
-
-            if (logger.isTraceEnabled()) {
-                logger.trace("Close {}", ObjectUtils.simpleIdentityToString(entityManager));
+            try {
+                rollbackTransaction();
+            } finally {
+                entityManager = null;
+                if (em.isOpen()) {
+                    em.close();
+                    if (logger.isTraceEnabled()) {
+                        logger.trace("Close {}", ObjectUtils.simpleIdentityToString(em));
+                    }
+                }
             }
-
-            entityManager = null;
         }
     }
 
@@ -155,10 +183,11 @@ public class EntityManagerAdvice {
 
     /**
      * Commits the active local transaction.
-     * This operation is a no-op if the {@code EntityManager} is not open or has been marked as arbitrarily closed.
+     * This operation is a no-op if the advice is in read-only mode, or the
+     * {@code EntityManager} is not open or has been marked as arbitrarily closed.
      */
     public void commit() {
-        if (isEntityManagerUnavailable()) {
+        if (readOnly || isEntityManagerUnavailable()) {
             return;
         }
         commitTransaction();
@@ -176,14 +205,11 @@ public class EntityManagerAdvice {
     }
 
     /**
-     * Starts a new transaction. If a transaction is already active, it is rolled back before the new one begins.
+     * Starts a new transaction if one is not already active on the {@link EntityManager}.
      */
     private void beginTransaction() {
-        if (!transactional) {
-            EntityTransaction transaction = getEntityManager().getTransaction();
-            if (transaction.isActive()) {
-                transaction.rollback();
-            }
+        EntityTransaction transaction = getEntityManager().getTransaction();
+        if (!transaction.isActive()) {
             if (logger.isTraceEnabled()) {
                 logger.trace("Begin transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
             }
@@ -197,14 +223,19 @@ public class EntityManagerAdvice {
      */
     private void commitTransaction() {
         if (transactional) {
-            EntityTransaction transaction = getEntityManager().getTransaction();
-            if (transaction.isActive()) {
-                if (logger.isTraceEnabled()) {
-                    logger.trace("Commit transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
+            try {
+                if (entityManager != null && entityManager.isOpen()) {
+                    EntityTransaction transaction = entityManager.getTransaction();
+                    if (transaction.isActive()) {
+                        if (logger.isTraceEnabled()) {
+                            logger.trace("Commit transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
+                        }
+                        transaction.commit();
+                    }
                 }
-                transaction.commit();
+            } finally {
+                transactional = false;
             }
-            transactional = false;
         }
     }
 
@@ -212,14 +243,17 @@ public class EntityManagerAdvice {
      * Rolls back the current transaction if it is active.
      */
     private void rollbackTransaction() {
-        if (transactional) {
-            EntityTransaction transaction = getEntityManager().getTransaction();
-            if (transaction.isActive()) {
-                if (logger.isTraceEnabled()) {
-                    logger.trace("Rollback transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
+        try {
+            if (entityManager != null && entityManager.isOpen()) {
+                EntityTransaction transaction = entityManager.getTransaction();
+                if (transaction.isActive()) {
+                    if (logger.isTraceEnabled()) {
+                        logger.trace("Rollback transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
+                    }
+                    transaction.rollback();
                 }
-                transaction.rollback();
             }
+        } finally {
             transactional = false;
         }
     }
@@ -230,6 +264,14 @@ public class EntityManagerAdvice {
      */
     private boolean isEntityManagerUnavailable() {
         return (entityManager == null || arbitrarilyClosed);
+    }
+
+    /**
+     * Ensures that the EntityManager is not already open.
+     * @throws IllegalStateException if the entity manager is already open
+     */
+    private void ensureNotOpen() {
+        Assert.state(entityManager == null, "EntityManager is already open");
     }
 
 }
