@@ -15,21 +15,21 @@
  */
 package com.aspectran.mybatis.routing;
 
-import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.mybatis.AbstractSqlSessionProvider;
 import com.aspectran.mybatis.SqlSessionAdvice;
-import com.aspectran.mybatis.SqlSessionAdviceRegister;
 import com.aspectran.utils.Assert;
 import org.apache.ibatis.session.SqlSession;
+import org.jspecify.annotations.NonNull;
 
 /**
- * Advanced {@link SqlSession} agent that routes operations between read-write
- * and read-only aspects based on the method name patterns.
+ * Advanced {@link SqlSession} agent that routes operations between primary
+ * (read-write) and replica (read-only) aspects based on method name patterns.
  *
  * <p>This implementation allows for optimized database access by directing
  * read-only operations to a separate transactional context, which can be
- * configured differently (e.g., directed to a read-replica database).</p>
+ * configured against a read-replica {@link org.apache.ibatis.session.SqlSessionFactory}
+ * via {@link #setReplicaSqlSessionFactoryBeanId(String)}.</p>
  *
  * <p>Created: 2026. 4. 5.</p>
  */
@@ -53,6 +53,10 @@ public class RoutingSqlSessionAgent extends AbstractSqlSessionProvider implement
     private final String primaryAspectId;
 
     private final String replicaAspectId;
+
+    private String replicaSqlSessionFactoryBeanId;
+
+    private String[] readOnlyMethodPatterns;
 
     /**
      * Instantiates a new RoutingSqlSessionAgent.
@@ -83,76 +87,84 @@ public class RoutingSqlSessionAgent extends AbstractSqlSessionProvider implement
     }
 
     /**
-     * Retrieves the {@link SqlSessionAdvice} from the current activity context
-     * by checking for a primary advice first, then falling back to a replica advice.
-     * @return the SqlSessionAdvice found in the current activity
+     * Returns the bean ID of the {@link org.apache.ibatis.session.SqlSessionFactory}
+     * used for the replica aspect.
+     * @return the replica SqlSessionFactory bean ID, or {@code null} to fall back
+     *         to {@link #getSqlSessionFactoryBeanId()}
      */
-    @Override
-    public SqlSessionAdvice getSqlSessionAdvice() {
-        Activity currentActivity = getAvailableActivity();
-        checkTransactional(currentActivity);
-
-        SqlSessionAdvice primaryAdvice = currentActivity.getAvailableAdvice(primaryAspectId);
-        if (primaryAdvice != null && primaryAdvice.isOpen()) {
-            return primaryAdvice;
-        }
-
-        SqlSessionAdvice replicaAdvice = currentActivity.getAvailableAdvice(replicaAspectId);
-        if (replicaAdvice != null && replicaAdvice.isOpen()) {
-            return replicaAdvice;
-        }
-
-        SqlSessionAdvice sqlSessionAdvice = (primaryAdvice != null ? primaryAdvice : replicaAdvice);
-        if (sqlSessionAdvice == null) {
-            throw new IllegalStateException("No transactional context found for the current activity; " +
-                    "ensure the activity is advised by aspect '" + primaryAspectId + "' or '" + replicaAspectId + "'");
-        }
-        return sqlSessionAdvice;
+    public String getReplicaSqlSessionFactoryBeanId() {
+        return replicaSqlSessionFactoryBeanId;
     }
 
     /**
-     * Initializes the provider. If the aspect specified by {@code primaryAspectId}
-     * is not already registered in the aspect rule registry, this method
-     * automatically creates and registers a new {@link SqlSessionAdvice} aspect
-     * using the current configuration.
+     * Sets the bean ID of the {@link org.apache.ibatis.session.SqlSessionFactory}
+     * to use for the replica aspect.
+     * @param replicaSqlSessionFactoryBeanId the replica SqlSessionFactory bean ID
+     */
+    public void setReplicaSqlSessionFactoryBeanId(String replicaSqlSessionFactoryBeanId) {
+        checkNotInitialized();
+        this.replicaSqlSessionFactoryBeanId = replicaSqlSessionFactoryBeanId;
+    }
+
+    /**
+     * Returns the method name patterns routed to the replica aspect.
+     * @return the read-only method name patterns, or {@code null} if using defaults
+     */
+    public String[] getReadOnlyMethodPatterns() {
+        return (readOnlyMethodPatterns != null ? readOnlyMethodPatterns.clone() : null);
+    }
+
+    /**
+     * Sets custom method name patterns to route to the replica aspect.
+     * @param readOnlyMethodPatterns the read-only method name patterns
+     */
+    public void setReadOnlyMethodPatterns(String... readOnlyMethodPatterns) {
+        checkNotInitialized();
+        this.readOnlyMethodPatterns = (readOnlyMethodPatterns != null ? readOnlyMethodPatterns.clone() : null);
+    }
+
+    /**
+     * Retrieves the {@link SqlSessionAdvice} from the current activity context
+     * for read or management operations, preferring an already-open primary advice
+     * for read-your-own-writes consistency, followed by a replica advice.
+     * @return the SqlSessionAdvice found in the current activity
+     */
+    @Override
+    @NonNull
+    public SqlSessionAdvice getSqlSessionAdvice() {
+        return resolveRoutingSqlSessionAdvice(primaryAspectId, replicaAspectId, false);
+    }
+
+    /**
+     * Retrieves the {@link SqlSessionAdvice} for transactional write operations,
+     * preferring an unopened primary advice over an already-open replica advice.
+     * @return the transactional SqlSessionAdvice
+     */
+    @Override
+    @NonNull
+    protected SqlSessionAdvice getTransactionalSqlSessionAdvice() {
+        return resolveRoutingSqlSessionAdvice(primaryAspectId, replicaAspectId, true);
+    }
+
+    /**
+     * Initializes the provider. If the aspects specified by {@code primaryAspectId}
+     * or {@code replicaAspectId} are not already registered in the aspect rule registry,
+     * this method automatically creates and registers them using the current configuration.
      */
     @Override
     public void initialize() {
-        if (!getAspectRuleRegistry().contains(primaryAspectId)) {
-            SqlSessionAdviceRegister register = new SqlSessionAdviceRegister(getActivityContext());
-            register.setTxAspectId(primaryAspectId);
-            register.setSqlSessionFactoryBeanId(getSqlSessionFactoryBeanId());
-            register.setTargetBeanId(getTargetBeanId());
-            register.setTargetBeanClass(getTargetBeanClass());
+        String[] readOnlyPatterns = (readOnlyMethodPatterns != null && readOnlyMethodPatterns.length > 0 ?
+                readOnlyMethodPatterns : DEFAULT_READONLY_METHOD_PATTERNS);
+        String[] excludePatterns = combinePatterns(readOnlyPatterns, MANAGEMENT_METHOD_PATTERNS);
 
-            String[] excludeMethodNamePatterns = new String[DEFAULT_READONLY_METHOD_PATTERNS.length + MANAGEMENT_METHOD_PATTERNS.length];
-            System.arraycopy(DEFAULT_READONLY_METHOD_PATTERNS, 0, excludeMethodNamePatterns, 0, DEFAULT_READONLY_METHOD_PATTERNS.length);
-            System.arraycopy(MANAGEMENT_METHOD_PATTERNS, 0, excludeMethodNamePatterns, DEFAULT_READONLY_METHOD_PATTERNS.length, MANAGEMENT_METHOD_PATTERNS.length);
-            register.setExcludeMethodNamePatterns(excludeMethodNamePatterns);
+        registerSqlSessionAdvice(primaryAspectId, getSqlSessionFactoryBeanId(),
+                isReadOnly(), null, excludePatterns);
 
-            register.setExecutorType(getExecutorType());
-            register.setIsolationLevel(getIsolationLevel());
-            register.setAutoCommit(isAutoCommit());
-            register.setReadOnly(isReadOnly());
-            register.setReadOnlyRollbackOnClose(isReadOnlyRollbackOnClose());
-            register.register();
-        }
-        if (!getAspectRuleRegistry().contains(replicaAspectId)) {
-            SqlSessionAdviceRegister register = new SqlSessionAdviceRegister(getActivityContext());
-            register.setTxAspectId(replicaAspectId);
-            register.setSqlSessionFactoryBeanId(getSqlSessionFactoryBeanId());
-            register.setTargetBeanId(getTargetBeanId());
-            register.setTargetBeanClass(getTargetBeanClass());
+        String replicaFactoryBeanId = (replicaSqlSessionFactoryBeanId != null ?
+                replicaSqlSessionFactoryBeanId : getSqlSessionFactoryBeanId());
+        registerSqlSessionAdvice(replicaAspectId, replicaFactoryBeanId,
+                true, readOnlyPatterns, null);
 
-            register.setIncludeMethodNamePatterns(DEFAULT_READONLY_METHOD_PATTERNS);
-
-            register.setExecutorType(getExecutorType());
-            register.setIsolationLevel(getIsolationLevel());
-            register.setAutoCommit(isAutoCommit());
-            register.setReadOnly(true);
-            register.setReadOnlyRollbackOnClose(isReadOnlyRollbackOnClose());
-            register.register();
-        }
         setInitialized(true);
     }
 

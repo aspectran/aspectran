@@ -21,4 +21,48 @@
         <argument>#{intelligentSqlMapperProvider}</argument>
     </bean>
 
+    <!-- Physically separate Primary and Replica databases for read/write splitting tests -->
+    <bean id="replicaDataSource" class="com.zaxxer.hikari.HikariDataSource" destroyMethod="close">
+        <argument>
+            <bean class="com.zaxxer.hikari.HikariConfig">
+                <property name="driverClassName">org.h2.Driver</property>
+                <property name="jdbcUrl">jdbc:h2:mem:replicadb;MODE=MariaDB;AUTOCOMMIT=OFF;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+                <property name="username">sa</property>
+                <property name="password"/>
+            </bean>
+        </argument>
+    </bean>
+
+    <bean id="replicaSqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="environment">
+            <bean class="org.apache.ibatis.mapping.Environment">
+                <argument>replica</argument>
+                <argument>
+                    <bean class="org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory"/>
+                </argument>
+                <argument>#{replicaDataSource}</argument>
+            </bean>
+        </property>
+    </bean>
+
+    <bean id="splitRoutingSqlSession" class="com.aspectran.mybatis.routing.RoutingSqlSessionAgent">
+        <argument>splitPrimaryTxAspect</argument>
+        <argument>splitReplicaTxAspect</argument>
+        <property name="targetBeanId">splitRoutingSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">sqlSessionFactory</property>
+        <property name="replicaSqlSessionFactoryBeanId">replicaSqlSessionFactory</property>
+        <property name="executorType">SIMPLE</property>
+        <property name="isolationLevel">READ_COMMITTED</property>
+        <property name="readOnlyRollbackOnClose" valueType="boolean">true</property>
+    </bean>
+
+    <bean id="splitSqlMapperProvider" class="com.aspectran.mybatis.test.mapper.TestSqlMapperProvider">
+        <argument>#{splitRoutingSqlSession}</argument>
+    </bean>
+
+    <bean id="splitDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{splitSqlMapperProvider}</argument>
+    </bean>
+
 </aspectran>

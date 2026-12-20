@@ -161,75 +161,75 @@ public abstract class AbstractSqlSessionAgent extends InstantActivitySupport
     @Override
     public int insert(String statement) {
         assertNotReadOnly();
-        return invoke(() -> getSqlSession().insert(statement),
-                p -> getSqlSession().insert(statement, p));
+        return invoke(() -> getTransactionalSqlSession().insert(statement),
+                p -> getTransactionalSqlSession().insert(statement, p));
     }
 
     @Advisable
     @Override
     public int insert(String statement, Object parameter) {
         assertNotReadOnly();
-        return getSqlSession().insert(statement, parameter);
+        return getTransactionalSqlSession().insert(statement, parameter);
     }
 
     @Advisable
     @Override
     public int update(String statement) {
         assertNotReadOnly();
-        return invoke(() -> getSqlSession().update(statement),
-                p -> getSqlSession().update(statement, p));
+        return invoke(() -> getTransactionalSqlSession().update(statement),
+                p -> getTransactionalSqlSession().update(statement, p));
     }
 
     @Advisable
     @Override
     public int update(String statement, Object parameter) {
         assertNotReadOnly();
-        return getSqlSession().update(statement, parameter);
+        return getTransactionalSqlSession().update(statement, parameter);
     }
 
     @Advisable
     @Override
     public int delete(String statement) {
         assertNotReadOnly();
-        return invoke(() -> getSqlSession().delete(statement),
-                p -> getSqlSession().delete(statement, p));
+        return invoke(() -> getTransactionalSqlSession().delete(statement),
+                p -> getTransactionalSqlSession().delete(statement, p));
     }
 
     @Advisable
     @Override
     public int delete(String statement, Object parameter) {
         assertNotReadOnly();
-        return getSqlSession().delete(statement, parameter);
+        return getTransactionalSqlSession().delete(statement, parameter);
     }
 
     @Advisable
     @Override
     public void commit() {
-        getSqlSession().commit();
+        getTransactionalSqlSession().commit();
     }
 
     @Advisable
     @Override
     public void commit(boolean force) {
-        getSqlSession().commit(force);
+        getTransactionalSqlSession().commit(force);
     }
 
     @Advisable
     @Override
     public void rollback() {
-        getSqlSession().rollback();
+        getTransactionalSqlSession().rollback();
     }
 
     @Advisable
     @Override
     public void rollback(boolean force) {
-        getSqlSession().rollback(force);
+        getTransactionalSqlSession().rollback(force);
     }
 
     @Advisable
     @Override
     public List<BatchResult> flushStatements() {
-        return getSqlSession().flushStatements();
+        return getTransactionalSqlSession().flushStatements();
     }
 
     @Advisable
@@ -280,6 +280,24 @@ public abstract class AbstractSqlSessionAgent extends InstantActivitySupport
         } else {
             return action.get();
         }
+    }
+
+    /**
+     * Returns the {@link SqlSessionAdvice} used for transactional (write) operations.
+     * Subclasses such as {@link com.aspectran.mybatis.routing.RoutingSqlSessionAgent}
+     * override this to prefer the primary advice over an already-open replica advice.
+     * @return the transactional SqlSessionAdvice
+     */
+    protected SqlSessionAdvice getTransactionalSqlSessionAdvice() {
+        return getSqlSessionAdvice();
+    }
+
+    /**
+     * Returns the {@link SqlSession} bound to {@link #getTransactionalSqlSessionAdvice()}.
+     * @return the transactional SqlSession
+     */
+    protected SqlSession getTransactionalSqlSession() {
+        return getTransactionalSqlSessionAdvice().getSqlSession();
     }
 
     /**

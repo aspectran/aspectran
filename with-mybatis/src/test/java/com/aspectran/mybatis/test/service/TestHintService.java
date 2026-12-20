@@ -19,6 +19,7 @@ import com.aspectran.core.component.bean.annotation.Autowired;
 import com.aspectran.core.component.bean.annotation.Bean;
 import com.aspectran.core.component.bean.annotation.Component;
 import com.aspectran.core.component.bean.annotation.Hint;
+import com.aspectran.core.component.bean.annotation.Qualifier;
 import com.aspectran.mybatis.test.dao.TestDao;
 import com.aspectran.mybatis.test.model.Member;
 import org.jspecify.annotations.NonNull;
@@ -32,7 +33,7 @@ public class TestHintService {
     private final TestDao testDao;
 
     @Autowired
-    public TestHintService(TestDao testDao) {
+    public TestHintService(@Qualifier("intelligentDao") TestDao testDao) {
         this.testDao = testDao;
     }
 

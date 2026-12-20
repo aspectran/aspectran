@@ -41,6 +41,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Helper class that dynamically registers an Aspectran {@link AspectRule} for
@@ -66,6 +67,8 @@ public class SqlSessionAdviceRegister {
 
     private String sqlSessionFactoryBeanId;
 
+    private Function<Activity, SqlSessionFactory> sqlSessionFactoryResolver;
+
     private String targetBeanId;
 
     private Class<?> targetBeanClass;
@@ -83,6 +86,8 @@ public class SqlSessionAdviceRegister {
     private boolean readOnly;
 
     private boolean readOnlyRollbackOnClose;
+
+    private int timeoutSeconds = -1;
 
     /**
      * Instantiates a new SqlSessionAdviceRegister.
@@ -107,6 +112,16 @@ public class SqlSessionAdviceRegister {
      */
     public void setSqlSessionFactoryBeanId(String sqlSessionFactoryBeanId) {
         this.sqlSessionFactoryBeanId = sqlSessionFactoryBeanId;
+    }
+
+    /**
+     * Sets a dynamic per-activity resolver for the {@link SqlSessionFactory}.
+     * When set, each activity lazily resolves its target {@link SqlSessionFactory}
+     * via this function instead of capturing a single factory at registration time.
+     * @param sqlSessionFactoryResolver the factory resolver function
+     */
+    public void setSqlSessionFactoryResolver(Function<Activity, SqlSessionFactory> sqlSessionFactoryResolver) {
+        this.sqlSessionFactoryResolver = sqlSessionFactoryResolver;
     }
 
     /**
@@ -182,6 +197,14 @@ public class SqlSessionAdviceRegister {
         this.readOnlyRollbackOnClose = readOnlyRollbackOnClose;
     }
 
+    /**
+     * Sets the transaction timeout in seconds.
+     * @param timeoutSeconds the timeout in seconds, or {@code -1} for no timeout
+     */
+    public void setTimeoutSeconds(int timeoutSeconds) {
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
     public void register() {
         Assert.notNull(txAspectId, "txAspectId must not be null");
         Assert.notNull(targetBeanClass, "targetBeanClass must not be null");
@@ -191,20 +214,7 @@ public class SqlSessionAdviceRegister {
                     txAspectId + "'");
         }
 
-        SqlSessionFactory sqlSessionFactory;
-        try {
-            sqlSessionFactory = activityContext.getBeanRegistry().getBean(SqlSessionFactory.class, sqlSessionFactoryBeanId);
-        } catch (NoSuchBeanException e) {
-            if (sqlSessionFactoryBeanId != null) {
-                throw new IllegalStateException("Cannot resolve SqlSessionFactory with bean id '"
-                        + sqlSessionFactoryBeanId + "'", e);
-            } else {
-                throw new IllegalStateException("No SqlSessionFactory bean found", e);
-            }
-        } catch (NoUniqueBeanException e) {
-            throw new IllegalStateException("No unique SqlSessionFactory bean found; " +
-                    "If multiple SqlSessionFactory beans are defined, please specify a sqlSessionFactoryBeanId", e);
-        }
+        final SqlSessionFactory fixedFactory = (sqlSessionFactoryResolver == null ? resolveSqlSessionFactory() : null);
 
         AspectRule aspectRule = new AspectRule();
         aspectRule.setId(txAspectId);
@@ -244,8 +254,14 @@ public class SqlSessionAdviceRegister {
         aspectRule.setJoinpointRule(joinpointRule);
 
         ToStringBuilder sqlSessionDesc = new ToStringBuilder();
-        sqlSessionDesc.append("executorType",
-                (executorType != null ? executorType : sqlSessionFactory.getConfiguration().getDefaultExecutorType()));
+        if (fixedFactory != null) {
+            sqlSessionDesc.append("executorType",
+                    (executorType != null ? executorType : fixedFactory.getConfiguration().getDefaultExecutorType()));
+        } else if (executorType != null) {
+            sqlSessionDesc.append("executorType", executorType);
+        } else {
+            sqlSessionDesc.append("routing", "dynamic");
+        }
         if (isolationLevel != null) {
             sqlSessionDesc.append("isolationLevel", isolationLevel);
         } else {
@@ -255,12 +271,17 @@ public class SqlSessionAdviceRegister {
         if (readOnly) {
             sqlSessionDesc.appendForce("rollbackOnClose", readOnlyRollbackOnClose);
         }
+        if (timeoutSeconds > 0) {
+            sqlSessionDesc.append("timeoutSeconds", timeoutSeconds);
+        }
 
         AdviceRule beforeAdviceRule = aspectRule.newBeforeAdviceRule();
         beforeAdviceRule.setAdviceAction(new Executable() {
             @Override
             public Object execute(Activity activity) throws Exception {
-                SqlSessionAdvice sqlSessionAdvice = new SqlSessionAdvice(sqlSessionFactory);
+                SqlSessionAdvice sqlSessionAdvice = (sqlSessionFactoryResolver != null ?
+                        new SqlSessionAdvice(() -> sqlSessionFactoryResolver.apply(activity)) :
+                        new SqlSessionAdvice(fixedFactory));
                 if (executorType != null) {
                     sqlSessionAdvice.setExecutorType(executorType);
                 }
@@ -275,6 +296,9 @@ public class SqlSessionAdviceRegister {
                 }
                 if (readOnlyRollbackOnClose) {
                     sqlSessionAdvice.setReadOnlyRollbackOnClose(true);
+                }
+                if (timeoutSeconds > 0) {
+                    sqlSessionAdvice.setTimeoutSeconds(timeoutSeconds);
                 }
                 return sqlSessionAdvice;
             }
@@ -322,6 +346,22 @@ public class SqlSessionAdviceRegister {
             tsb.append("txAspectId", txAspectId);
             tsb.append("sqlSessionFactoryBeanId", sqlSessionFactoryBeanId);
             throw new RuntimeException(tsb.toString(), e);
+        }
+    }
+
+    private SqlSessionFactory resolveSqlSessionFactory() {
+        try {
+            return activityContext.getBeanRegistry().getBean(SqlSessionFactory.class, sqlSessionFactoryBeanId);
+        } catch (NoSuchBeanException e) {
+            if (sqlSessionFactoryBeanId != null) {
+                throw new IllegalStateException("Cannot resolve SqlSessionFactory with bean id '"
+                        + sqlSessionFactoryBeanId + "'", e);
+            } else {
+                throw new IllegalStateException("No SqlSessionFactory bean found", e);
+            }
+        } catch (NoUniqueBeanException e) {
+            throw new IllegalStateException("No unique SqlSessionFactory bean found; " +
+                    "If multiple SqlSessionFactory beans are defined, please specify a sqlSessionFactoryBeanId", e);
         }
     }
 

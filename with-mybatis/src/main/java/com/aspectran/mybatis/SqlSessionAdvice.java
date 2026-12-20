@@ -26,6 +26,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Advice bean that manages the lifecycle of a MyBatis {@link SqlSession}.
@@ -38,8 +40,8 @@ import java.sql.SQLException;
  * <ul>
  *   <li>Lazy session initialization via {@link #getSqlSession()}</li>
  *   <li>Support for read-only mode and associated connection settings</li>
- *   <li>Configurable executor type and isolation level</li>
- *   <li>Automatic commit and rollback based on method execution outcomes</li>
+ *   <li>Configurable executor type, isolation level, and transaction timeout</li>
+ *   <li>Automatic commit and rollback (including rollback-only) based on execution outcomes</li>
  * </ul>
  *
  * @author Juho Jeong
@@ -49,7 +51,9 @@ public class SqlSessionAdvice {
 
     private static final Logger logger = LoggerFactory.getLogger(SqlSessionAdvice.class);
 
-    private final SqlSessionFactory sqlSessionFactory;
+    private final Supplier<SqlSessionFactory> sqlSessionFactorySupplier;
+
+    private SqlSessionFactory sqlSessionFactory;
 
     private ExecutorType executorType;
 
@@ -61,6 +65,12 @@ public class SqlSessionAdvice {
 
     private boolean readOnlyRollbackOnClose;
 
+    private boolean rollbackOnly;
+
+    private int timeoutSeconds = -1;
+
+    private long deadlineNanos;
+
     private SqlSession sqlSession;
 
     private boolean arbitrarilyClosed;
@@ -70,7 +80,19 @@ public class SqlSessionAdvice {
      * @param sqlSessionFactory the SqlSessionFactory to create sessions from
      */
     public SqlSessionAdvice(SqlSessionFactory sqlSessionFactory) {
+        Assert.notNull(sqlSessionFactory, "sqlSessionFactory must not be null");
         this.sqlSessionFactory = sqlSessionFactory;
+        this.sqlSessionFactorySupplier = null;
+    }
+
+    /**
+     * Instantiates a new SqlSessionAdvice with a lazy {@link SqlSessionFactory} supplier.
+     * The supplier is invoked only when a {@link SqlSession} or factory is first needed.
+     * @param sqlSessionFactorySupplier the supplier resolving the target {@link SqlSessionFactory}
+     */
+    public SqlSessionAdvice(Supplier<SqlSessionFactory> sqlSessionFactorySupplier) {
+        Assert.notNull(sqlSessionFactorySupplier, "sqlSessionFactorySupplier must not be null");
+        this.sqlSessionFactorySupplier = sqlSessionFactorySupplier;
     }
 
     /**
@@ -169,6 +191,52 @@ public class SqlSessionAdvice {
     }
 
     /**
+     * Returns whether the current transaction has been marked for rollback-only.
+     * @return {@code true} if marked for rollback-only, {@code false} otherwise
+     */
+    public boolean isRollbackOnly() {
+        return rollbackOnly;
+    }
+
+    /**
+     * Marks the current transaction as rollback-only so that a subsequent {@link #commit()}
+     * performs a rollback instead of committing.
+     */
+    public void setRollbackOnly() {
+        this.rollbackOnly = true;
+    }
+
+    /**
+     * Returns the transaction timeout in seconds, or {@code -1} if no timeout is configured.
+     * @return the timeout in seconds
+     */
+    public int getTimeoutSeconds() {
+        return timeoutSeconds;
+    }
+
+    /**
+     * Sets the transaction timeout in seconds.
+     * @param timeoutSeconds the timeout in seconds, or {@code -1} for no timeout
+     */
+    public void setTimeoutSeconds(int timeoutSeconds) {
+        ensureNotOpen();
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    /**
+     * Returns the {@link SqlSessionFactory} used by this advice, resolving it
+     * lazily if a supplier was provided.
+     * @return the SqlSessionFactory
+     */
+    public SqlSessionFactory getSqlSessionFactory() {
+        if (sqlSessionFactory == null && sqlSessionFactorySupplier != null) {
+            sqlSessionFactory = sqlSessionFactorySupplier.get();
+            Assert.state(sqlSessionFactory != null, "SqlSessionFactory supplier returned null");
+        }
+        return sqlSessionFactory;
+    }
+
+    /**
      * Returns the managed {@link SqlSession} instance.
      * This session is created by the {@code open()} method and its lifecycle
      * (commit, rollback, close) is controlled by this advice.
@@ -206,11 +274,12 @@ public class SqlSessionAdvice {
      */
     private void doOpen() {
         if (sqlSession == null) {
+            SqlSessionFactory factory = getSqlSessionFactory();
             boolean autoCommitToUse = (!readOnly && autoCommit);
             if (isolationLevel != null) {
-                sqlSession = sqlSessionFactory.openSession(executorType, isolationLevel);
+                sqlSession = factory.openSession(executorType, isolationLevel);
             } else {
-                sqlSession = sqlSessionFactory.openSession(executorType, autoCommitToUse);
+                sqlSession = factory.openSession(executorType, autoCommitToUse);
             }
 
             if (readOnly) {
@@ -220,6 +289,10 @@ public class SqlSessionAdvice {
                 } catch (SQLException e) {
                     logger.warn("Failed to set database connection to read-only", e);
                 }
+            }
+
+            if (timeoutSeconds > 0 && deadlineNanos == 0L) {
+                deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
             }
 
             if (logger.isTraceEnabled()) {
@@ -244,7 +317,8 @@ public class SqlSessionAdvice {
     }
 
     /**
-     * Flushes batch statements and commits database connection.
+     * Flushes batch statements and commits database connection, or rolls back if marked
+     * as rollback-only.
      * Note that database connection will not be committed if no updates/deletes/inserts were called.
      * To force the commit, call {@link #commit(boolean)}.
      */
@@ -252,31 +326,62 @@ public class SqlSessionAdvice {
         if (readOnly || isSessionUnavailable()) {
             return;
         }
-
-        if (logger.isTraceEnabled()) {
-            logger.trace("Commit transaction for {}", ObjectUtils.simpleIdentityToString(sqlSession));
+        if (rollbackOnly) {
+            rollback();
+            return;
         }
-
-        sqlSession.commit();
+        try {
+            checkTimeoutBeforeCommit(false);
+            if (logger.isTraceEnabled()) {
+                logger.trace("Commit transaction for {}", ObjectUtils.simpleIdentityToString(sqlSession));
+            }
+            sqlSession.commit();
+        } finally {
+            rollbackOnly = false;
+            deadlineNanos = 0L;
+        }
     }
 
     /**
-     * Flushes batch statements and commits database connection.
+     * Flushes batch statements and commits database connection, or rolls back if marked
+     * as rollback-only.
      * @param force forces connection commit
      */
     public void commit(boolean force) {
         if (readOnly || isSessionUnavailable()) {
             return;
         }
-
-        if (logger.isTraceEnabled()) {
-            ToStringBuilder tsb = new ToStringBuilder("Commit transaction for " +
-                    ObjectUtils.simpleIdentityToString(sqlSession));
-            tsb.append("force", force);
-            logger.trace(tsb.toString());
+        if (rollbackOnly) {
+            rollback(force);
+            return;
         }
+        try {
+            checkTimeoutBeforeCommit(force);
+            if (logger.isTraceEnabled()) {
+                ToStringBuilder tsb = new ToStringBuilder("Commit transaction for " +
+                        ObjectUtils.simpleIdentityToString(sqlSession));
+                tsb.append("force", force);
+                logger.trace(tsb.toString());
+            }
+            sqlSession.commit(force);
+        } finally {
+            rollbackOnly = false;
+            deadlineNanos = 0L;
+        }
+    }
 
-        sqlSession.commit(force);
+    private void checkTimeoutBeforeCommit(boolean force) {
+        if (deadlineNanos > 0L && System.nanoTime() > deadlineNanos) {
+            if (logger.isTraceEnabled()) {
+                logger.trace("Transaction timed out for {}", ObjectUtils.simpleIdentityToString(sqlSession));
+            }
+            if (force) {
+                sqlSession.rollback(true);
+            } else {
+                sqlSession.rollback();
+            }
+            throw new IllegalStateException("Transaction timed out after " + timeoutSeconds + " seconds");
+        }
     }
 
     /**
@@ -288,12 +393,15 @@ public class SqlSessionAdvice {
         if (isSessionUnavailable()) {
             return;
         }
-
-        if (logger.isTraceEnabled()) {
-            logger.trace("Rollback transaction for {}", ObjectUtils.simpleIdentityToString(sqlSession));
+        try {
+            if (logger.isTraceEnabled()) {
+                logger.trace("Rollback transaction for {}", ObjectUtils.simpleIdentityToString(sqlSession));
+            }
+            sqlSession.rollback();
+        } finally {
+            rollbackOnly = false;
+            deadlineNanos = 0L;
         }
-
-        sqlSession.rollback();
     }
 
     /**
@@ -305,15 +413,18 @@ public class SqlSessionAdvice {
         if (isSessionUnavailable()) {
             return;
         }
-
-        if (logger.isTraceEnabled()) {
-            ToStringBuilder tsb = new ToStringBuilder("Rollback transaction for " +
-                    ObjectUtils.simpleIdentityToString(sqlSession));
-            tsb.append("force", force);
-            logger.trace(tsb.toString());
+        try {
+            if (logger.isTraceEnabled()) {
+                ToStringBuilder tsb = new ToStringBuilder("Rollback transaction for " +
+                        ObjectUtils.simpleIdentityToString(sqlSession));
+                tsb.append("force", force);
+                logger.trace(tsb.toString());
+            }
+            sqlSession.rollback(force);
+        } finally {
+            rollbackOnly = false;
+            deadlineNanos = 0L;
         }
-
-        sqlSession.rollback(force);
     }
 
     /**
@@ -332,26 +443,29 @@ public class SqlSessionAdvice {
             return;
         }
 
-        if (readOnly) {
-            if (readOnlyRollbackOnClose) {
-                rollback(true);
+        SqlSession session = sqlSession;
+        try {
+            if (readOnly) {
+                if (readOnlyRollbackOnClose) {
+                    rollback(true);
+                }
+                try {
+                    // Reset read-only state before returning connection to the pool
+                    session.getConnection().setReadOnly(false);
+                } catch (SQLException e) {
+                    // Ignore
+                }
             }
-            try {
-                // Reset read-only state before returning connection to the pool
-                sqlSession.getConnection().setReadOnly(false);
-            } catch (SQLException e) {
-                // Ignore
+        } finally {
+            arbitrarilyClosed = arbitrarily;
+            sqlSession = null;
+            rollbackOnly = false;
+            deadlineNanos = 0L;
+            session.close();
+            if (logger.isTraceEnabled()) {
+                logger.trace("Close {}", ObjectUtils.simpleIdentityToString(session));
             }
         }
-
-        arbitrarilyClosed = arbitrarily;
-        sqlSession.close();
-
-        if (logger.isTraceEnabled()) {
-            logger.trace("Close {}", ObjectUtils.simpleIdentityToString(sqlSession));
-        }
-
-        sqlSession = null;
     }
 
     /**

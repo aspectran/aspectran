@@ -16,6 +16,7 @@
 package com.aspectran.mybatis;
 
 import com.aspectran.core.activity.Activity;
+import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
 import com.aspectran.utils.ClassUtils;
@@ -24,6 +25,9 @@ import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.ibatis.session.TransactionIsolationLevel;
 import org.jspecify.annotations.NonNull;
+
+import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Base support class for MyBatis {@link SqlSession} agents.
@@ -53,6 +57,8 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
     private boolean readOnly;
 
     private boolean readOnlyRollbackOnClose;
+
+    private int timeoutSeconds = -1;
 
     private boolean initialized;
 
@@ -116,6 +122,18 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
     }
 
     /**
+     * Sets the default {@link ExecutorType} by name (for example, {@code "SIMPLE"},
+     * {@code "REUSE"}, or {@code "BATCH"}).
+     * @param executorType the executor type name
+     */
+    public void setExecutorType(String executorType) {
+        checkNotInitialized();
+        if (executorType != null) {
+            setExecutorType(ExecutorType.valueOf(executorType.trim().toUpperCase(Locale.ROOT)));
+        }
+    }
+
+    /**
      * Sets the default {@link ExecutorType} for the advice.
      * <p>Supported executor types are:</p>
      * <ul>
@@ -129,10 +147,7 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @param executorType the executor type name
      */
     public void setExecutorTypeAsString(String executorType) {
-        checkNotInitialized();
-        if (executorType != null) {
-            setExecutorType(ExecutorType.valueOf(executorType.toUpperCase()));
-        }
+        setExecutorType(executorType);
     }
 
     /**
@@ -150,6 +165,17 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
     public void setIsolationLevel(TransactionIsolationLevel isolationLevel) {
         checkNotInitialized();
         this.isolationLevel = isolationLevel;
+    }
+
+    /**
+     * Sets the transaction isolation level by name (for example, {@code "READ_COMMITTED"}).
+     * @param isolationLevel the isolation level name
+     */
+    public void setIsolationLevel(String isolationLevel) {
+        checkNotInitialized();
+        if (isolationLevel != null) {
+            setIsolationLevel(TransactionIsolationLevel.valueOf(isolationLevel.trim().toUpperCase(Locale.ROOT)));
+        }
     }
 
     /**
@@ -171,10 +197,7 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @param isolationLevel the isolation level name
      */
     public void setIsolationLevelAsString(String isolationLevel) {
-        checkNotInitialized();
-        if (isolationLevel != null) {
-            setIsolationLevel(TransactionIsolationLevel.valueOf(isolationLevel.toUpperCase()));
-        }
+        setIsolationLevel(isolationLevel);
     }
 
     /**
@@ -229,6 +252,23 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
     }
 
     /**
+     * Returns the transaction timeout in seconds, or {@code -1} if no timeout is configured.
+     * @return the timeout in seconds
+     */
+    public int getTimeoutSeconds() {
+        return timeoutSeconds;
+    }
+
+    /**
+     * Sets the transaction timeout in seconds.
+     * @param timeoutSeconds the timeout in seconds, or {@code -1} for no timeout
+     */
+    public void setTimeoutSeconds(int timeoutSeconds) {
+        checkNotInitialized();
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    /**
      * Returns the {@link SqlSessionFactory} associated with this provider.
      * @return the SqlSessionFactory
      */
@@ -260,6 +300,157 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
     @Override
     public SqlSession getSqlSession() {
         return getSqlSessionAdvice().getSqlSession();
+    }
+
+    /**
+     * Resolves the {@link SqlSessionAdvice} for a single transactional aspect ID.
+     * @param txAspectId the aspect ID
+     * @return the resolved {@link SqlSessionAdvice}
+     */
+    @NonNull
+    protected SqlSessionAdvice resolveSqlSessionAdvice(@NonNull String txAspectId) {
+        Activity currentActivity = getAvailableActivity();
+        checkTransactional(currentActivity);
+        SqlSessionAdvice sqlSessionAdvice = currentActivity.getAvailableAdvice(txAspectId);
+        if (sqlSessionAdvice == null) {
+            if (getAspectRuleRegistry().getAspectRule(txAspectId) == null) {
+                throw new IllegalArgumentException("Aspect '" + txAspectId +
+                        "' handling SqlSessionAdvice is not registered");
+            }
+            throw new IllegalStateException("No transactional context found for the current activity; " +
+                    "ensure the activity is advised by aspect '" + txAspectId + "'");
+        }
+        return sqlSessionAdvice;
+    }
+
+    /**
+     * Resolves the {@link SqlSessionAdvice} for primary/replica routing.
+     * <p>When {@code primaryPreferred} is {@code false} (read or management operations),
+     * an already-open primary advice is reused, followed by a replica advice when a
+     * read-only transactional hint is active or the replica advice is already open.
+     * When {@code primaryPreferred} is {@code true} (transactional/write operations),
+     * an unopened primary advice takes precedence over an already-open replica advice
+     * unless a read-only transactional hint is active.</p>
+     * @param primaryAspectId the primary aspect ID
+     * @param replicaAspectId the replica aspect ID
+     * @param primaryPreferred whether primary advice should be preferred over an already-open replica
+     * @return the resolved {@link SqlSessionAdvice}
+     */
+    @NonNull
+    protected SqlSessionAdvice resolveRoutingSqlSessionAdvice(@NonNull String primaryAspectId,
+                                                              @NonNull String replicaAspectId,
+                                                              boolean primaryPreferred) {
+        Activity currentActivity = getAvailableActivity();
+        checkTransactional(currentActivity);
+
+        SqlSessionAdvice primaryAdvice = currentActivity.getAvailableAdvice(primaryAspectId);
+        if (primaryAdvice != null && primaryAdvice.isOpen()) {
+            return primaryAdvice;
+        }
+
+        SqlSessionAdvice replicaAdvice = currentActivity.getAvailableAdvice(replicaAspectId);
+        if (isReadOnlyHint(currentActivity) && replicaAdvice != null) {
+            return replicaAdvice;
+        }
+
+        if (!primaryPreferred && replicaAdvice != null && replicaAdvice.isOpen()) {
+            return replicaAdvice;
+        }
+
+        if (primaryAdvice != null) {
+            return primaryAdvice;
+        }
+
+        if (replicaAdvice != null) {
+            return replicaAdvice;
+        }
+
+        throw new IllegalStateException("No transactional context found for the current activity; " +
+                "ensure the activity is advised by aspect '" + primaryAspectId + "' or '" + replicaAspectId + "'");
+    }
+
+    /**
+     * Returns whether a read-only {@code transactional} hint is active in the given activity.
+     * @param activity the current activity
+     * @return {@code true} if {@code @Hint(type = "transactional", value = "readOnly: true")}
+     *         is active, {@code false} otherwise
+     */
+    protected boolean isReadOnlyHint(@NonNull Activity activity) {
+        HintParameters hint = activity.peekHint("transactional");
+        return (hint != null && hint.getBoolean("readOnly", false));
+    }
+
+    /**
+     * Registers a {@link SqlSessionAdvice} aspect if not already present in the registry.
+     * @param txAspectId the aspect ID
+     * @param factoryBeanId the {@link SqlSessionFactory} bean ID
+     * @param readOnly whether the advice is read-only
+     * @param includePatterns method name patterns to include, or {@code null}
+     * @param excludePatterns method name patterns to exclude, or {@code null}
+     */
+    protected void registerSqlSessionAdvice(@NonNull String txAspectId,
+                                            String factoryBeanId,
+                                            boolean readOnly,
+                                            String[] includePatterns,
+                                            String[] excludePatterns) {
+        if (!getAspectRuleRegistry().contains(txAspectId)) {
+            SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
+            register.setSqlSessionFactoryBeanId(factoryBeanId);
+            register.register();
+        }
+    }
+
+    /**
+     * Registers a {@link SqlSessionAdvice} aspect using a dynamic per-activity
+     * {@link SqlSessionFactory} resolver if not already present in the registry.
+     * @param txAspectId the aspect ID
+     * @param factoryResolver dynamic resolver function for the target {@link SqlSessionFactory}
+     * @param readOnly whether the advice is read-only
+     * @param includePatterns method name patterns to include, or {@code null}
+     * @param excludePatterns method name patterns to exclude, or {@code null}
+     */
+    protected void registerSqlSessionAdvice(@NonNull String txAspectId,
+                                            @NonNull Function<Activity, SqlSessionFactory> factoryResolver,
+                                            boolean readOnly,
+                                            String[] includePatterns,
+                                            String[] excludePatterns) {
+        if (!getAspectRuleRegistry().contains(txAspectId)) {
+            SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
+            register.setSqlSessionFactoryResolver(factoryResolver);
+            register.register();
+        }
+    }
+
+    private SqlSessionAdviceRegister createRegister(String txAspectId,
+                                                    boolean readOnly,
+                                                    String[] includePatterns,
+                                                    String[] excludePatterns) {
+        SqlSessionAdviceRegister register = new SqlSessionAdviceRegister(getActivityContext());
+        register.setTxAspectId(txAspectId);
+        register.setTargetBeanId(targetBeanId);
+        register.setTargetBeanClass(getTargetBeanClass());
+        register.setExecutorType(executorType);
+        register.setIsolationLevel(isolationLevel);
+        register.setAutoCommit(autoCommit);
+        register.setReadOnly(readOnly);
+        register.setReadOnlyRollbackOnClose(readOnlyRollbackOnClose);
+        register.setTimeoutSeconds(timeoutSeconds);
+        register.setIncludeMethodNamePatterns(includePatterns);
+        register.setExcludeMethodNamePatterns(excludePatterns);
+        return register;
+    }
+
+    /**
+     * Combines two method name pattern arrays into a single array.
+     * @param first the first pattern array
+     * @param second the second pattern array
+     * @return the combined array
+     */
+    protected static String @NonNull [] combinePatterns(String @NonNull [] first, String @NonNull [] second) {
+        String[] combined = new String[first.length + second.length];
+        System.arraycopy(first, 0, combined, 0, first.length);
+        System.arraycopy(second, 0, combined, first.length, second.length);
+        return combined;
     }
 
     /**

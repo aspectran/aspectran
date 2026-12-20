@@ -15,7 +15,6 @@
  */
 package com.aspectran.mybatis;
 
-import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.utils.Assert;
 import org.apache.ibatis.session.SqlSession;
@@ -58,18 +57,7 @@ public class DefaultSqlSessionAgent extends AbstractSqlSessionProvider implement
      */
     @Override
     public SqlSessionAdvice getSqlSessionAdvice() {
-        Activity currentActivity = getAvailableActivity();
-        checkTransactional(currentActivity);
-        SqlSessionAdvice sqlSessionAdvice = currentActivity.getAvailableAdvice(txAspectId);
-        if (sqlSessionAdvice == null) {
-            if (getAspectRuleRegistry().getAspectRule(txAspectId) == null) {
-                throw new IllegalArgumentException("Aspect '" + txAspectId +
-                        "' handling SqlSessionAdvice is not registered");
-            }
-            throw new IllegalStateException("No transactional context found for the current activity; " +
-                    "ensure the activity is advised by aspect '" + txAspectId + "'");
-        }
-        return sqlSessionAdvice;
+        return resolveSqlSessionAdvice(txAspectId);
     }
 
     /**
@@ -80,19 +68,8 @@ public class DefaultSqlSessionAgent extends AbstractSqlSessionProvider implement
      */
     @Override
     public void initialize() {
-        if (!getAspectRuleRegistry().contains(txAspectId)) {
-            SqlSessionAdviceRegister register = new SqlSessionAdviceRegister(getActivityContext());
-            register.setTxAspectId(txAspectId);
-            register.setSqlSessionFactoryBeanId(getSqlSessionFactoryBeanId());
-            register.setTargetBeanId(getTargetBeanId());
-            register.setTargetBeanClass(getTargetBeanClass());
-            register.setExecutorType(getExecutorType());
-            register.setIsolationLevel(getIsolationLevel());
-            register.setAutoCommit(isAutoCommit());
-            register.setReadOnly(isReadOnly());
-            register.setReadOnlyRollbackOnClose(isReadOnlyRollbackOnClose());
-            register.register();
-        }
+        registerSqlSessionAdvice(txAspectId, getSqlSessionFactoryBeanId(),
+                isReadOnly(), null, null);
         setInitialized(true);
     }
 
