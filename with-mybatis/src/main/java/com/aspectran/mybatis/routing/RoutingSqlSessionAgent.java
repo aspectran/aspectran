@@ -22,6 +22,8 @@ import com.aspectran.utils.Assert;
 import org.apache.ibatis.session.SqlSession;
 import org.jspecify.annotations.NonNull;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * Advanced {@link SqlSession} agent that routes operations between primary
  * (read-write) and replica (read-only) aspects based on method name patterns.
@@ -29,7 +31,9 @@ import org.jspecify.annotations.NonNull;
  * <p>This implementation allows for optimized database access by directing
  * read-only operations to a separate transactional context, which can be
  * configured against a read-replica {@link org.apache.ibatis.session.SqlSessionFactory}
- * via {@link #setReplicaSqlSessionFactoryBeanId(String)}.</p>
+ * via {@link #setReplicaSqlSessionFactoryBeanId(String)}, or across a pool of
+ * read replicas with round-robin selection and failover via
+ * {@link #setReplicaSqlSessionFactoryBeanIds(String...)}.</p>
  *
  * <p>Created: 2026. 4. 5.</p>
  */
@@ -56,7 +60,13 @@ public class RoutingSqlSessionAgent extends AbstractSqlSessionProvider implement
 
     private String replicaSqlSessionFactoryBeanId;
 
+    private String[] replicaSqlSessionFactoryBeanIds;
+
+    private boolean fallbackToPrimaryOnReplicaUnavailable = true;
+
     private String[] readOnlyMethodPatterns;
+
+    private final AtomicInteger replicaCounter = new AtomicInteger(0);
 
     /**
      * Instantiates a new RoutingSqlSessionAgent.
@@ -104,6 +114,45 @@ public class RoutingSqlSessionAgent extends AbstractSqlSessionProvider implement
     public void setReplicaSqlSessionFactoryBeanId(String replicaSqlSessionFactoryBeanId) {
         checkNotInitialized();
         this.replicaSqlSessionFactoryBeanId = replicaSqlSessionFactoryBeanId;
+    }
+
+    /**
+     * Returns the pool of replica {@link org.apache.ibatis.session.SqlSessionFactory}
+     * bean IDs used for round-robin read load balancing.
+     * @return the replica bean IDs, or {@code null}
+     */
+    public String[] getReplicaSqlSessionFactoryBeanIds() {
+        return (replicaSqlSessionFactoryBeanIds != null ? replicaSqlSessionFactoryBeanIds.clone() : null);
+    }
+
+    /**
+     * Sets multiple replica {@link org.apache.ibatis.session.SqlSessionFactory} bean IDs
+     * for round-robin load balancing and failover.
+     * @param replicaSqlSessionFactoryBeanIds the replica bean IDs
+     */
+    public void setReplicaSqlSessionFactoryBeanIds(String... replicaSqlSessionFactoryBeanIds) {
+        checkNotInitialized();
+        this.replicaSqlSessionFactoryBeanIds = (replicaSqlSessionFactoryBeanIds != null ?
+                replicaSqlSessionFactoryBeanIds.clone() : null);
+    }
+
+    /**
+     * Returns whether to fall back to the primary {@link org.apache.ibatis.session.SqlSessionFactory}
+     * when all configured replicas are closed or unavailable.
+     * @return {@code true} to fall back to primary (default), {@code false} otherwise
+     */
+    public boolean isFallbackToPrimaryOnReplicaUnavailable() {
+        return fallbackToPrimaryOnReplicaUnavailable;
+    }
+
+    /**
+     * Sets whether to fall back to the primary {@link org.apache.ibatis.session.SqlSessionFactory}
+     * when all configured replicas are closed or unavailable.
+     * @param fallbackToPrimaryOnReplicaUnavailable {@code true} to fall back to primary
+     */
+    public void setFallbackToPrimaryOnReplicaUnavailable(boolean fallbackToPrimaryOnReplicaUnavailable) {
+        checkNotInitialized();
+        this.fallbackToPrimaryOnReplicaUnavailable = fallbackToPrimaryOnReplicaUnavailable;
     }
 
     /**
@@ -160,10 +209,25 @@ public class RoutingSqlSessionAgent extends AbstractSqlSessionProvider implement
         registerSqlSessionAdvice(primaryAspectId, getSqlSessionFactoryBeanId(),
                 isReadOnly(), null, excludePatterns);
 
-        String replicaFactoryBeanId = (replicaSqlSessionFactoryBeanId != null ?
-                replicaSqlSessionFactoryBeanId : getSqlSessionFactoryBeanId());
-        registerSqlSessionAdvice(replicaAspectId, replicaFactoryBeanId,
-                true, readOnlyPatterns, null);
+        if (replicaSqlSessionFactoryBeanIds != null && replicaSqlSessionFactoryBeanIds.length > 0) {
+            String[] poolIds = replicaSqlSessionFactoryBeanIds.clone();
+            registerSqlSessionAdvice(replicaAspectId,
+                    activity -> resolveReplicaSqlSessionFactory(
+                            getSqlSessionFactoryBeanId(), poolIds, replicaCounter,
+                            fallbackToPrimaryOnReplicaUnavailable),
+                    true, readOnlyPatterns, null);
+        } else if (replicaSqlSessionFactoryBeanId != null && fallbackToPrimaryOnReplicaUnavailable) {
+            String[] singlePool = new String[] { replicaSqlSessionFactoryBeanId };
+            registerSqlSessionAdvice(replicaAspectId,
+                    activity -> resolveReplicaSqlSessionFactory(
+                            getSqlSessionFactoryBeanId(), singlePool, replicaCounter, true),
+                    true, readOnlyPatterns, null);
+        } else {
+            String replicaFactoryBeanId = (replicaSqlSessionFactoryBeanId != null ?
+                    replicaSqlSessionFactoryBeanId : getSqlSessionFactoryBeanId());
+            registerSqlSessionAdvice(replicaAspectId, replicaFactoryBeanId,
+                    true, readOnlyPatterns, null);
+        }
 
         setInitialized(true);
     }

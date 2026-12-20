@@ -19,14 +19,24 @@ import com.aspectran.core.activity.Activity;
 import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
+import com.aspectran.mybatis.routing.TenantContext;
 import com.aspectran.utils.ClassUtils;
+import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.ibatis.session.TransactionIsolationLevel;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import javax.sql.DataSource;
+import java.lang.reflect.Method;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -43,6 +53,8 @@ import java.util.function.Function;
  * <p>Created: 2025-04-23</p>
  */
 public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent {
+
+    private static final Logger logger = LoggerFactory.getLogger(AbstractSqlSessionProvider.class);
 
     private String sqlSessionFactoryBeanId;
 
@@ -274,13 +286,24 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      */
     @Override
     public SqlSessionFactory getSqlSessionFactory() {
+        return resolveSqlSessionFactoryByBeanId(sqlSessionFactoryBeanId);
+    }
+
+    /**
+     * Resolves a {@link SqlSessionFactory} by optional bean ID, wrapping resolution
+     * exceptions in a descriptive {@link IllegalStateException}.
+     * @param beanId the target {@link SqlSessionFactory} bean ID, or {@code null} for unique lookup
+     * @return the resolved {@link SqlSessionFactory}
+     */
+    @NonNull
+    protected SqlSessionFactory resolveSqlSessionFactoryByBeanId(@Nullable String beanId) {
         try {
-            return getBeanRegistry().getBean(SqlSessionFactory.class, sqlSessionFactoryBeanId);
+            return getBeanRegistry().getBean(SqlSessionFactory.class, beanId);
         } catch (NoSuchBeanException e) {
             StringBuilder msg = new StringBuilder();
-            msg.append("Failed to resolve SqlSessionFactory ");
-            if (sqlSessionFactoryBeanId != null) {
-                msg.append(" with bean id '").append(sqlSessionFactoryBeanId).append("'");
+            msg.append("Failed to resolve SqlSessionFactory");
+            if (beanId != null) {
+                msg.append(" with bean id '").append(beanId).append("'");
             } else {
                 msg.append("; No SqlSessionFactory bean found");
             }
@@ -291,6 +314,144 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
                     "please specify a sqlSessionFactoryBeanId";
             throw new IllegalStateException(msg, e);
         }
+    }
+
+    /**
+     * Resolves an available replica {@link SqlSessionFactory} from the configured replica
+     * pool using round-robin selection with automatic failover to healthy replicas and
+     * optional fallback to the primary {@link SqlSessionFactory}.
+     * @param primaryFactoryBeanId the primary {@link SqlSessionFactory} bean ID
+     * @param replicaBeanIds the replica {@link SqlSessionFactory} bean IDs
+     * @param counter atomic round-robin counter
+     * @param fallbackToPrimary whether to fall back to the primary factory when all replicas are unavailable
+     * @return an available {@link SqlSessionFactory}
+     */
+    @NonNull
+    protected SqlSessionFactory resolveReplicaSqlSessionFactory(@Nullable String primaryFactoryBeanId,
+                                                                String @NonNull [] replicaBeanIds,
+                                                                @NonNull AtomicInteger counter,
+                                                                boolean fallbackToPrimary) {
+        int startIndex = Math.floorMod(counter.getAndIncrement(), replicaBeanIds.length);
+        for (int i = 0; i < replicaBeanIds.length; i++) {
+            int idx = (startIndex + i) % replicaBeanIds.length;
+            String candidateId = replicaBeanIds[idx];
+            if (candidateId == null) {
+                continue;
+            }
+            try {
+                SqlSessionFactory candidate = getBeanRegistry().getBean(SqlSessionFactory.class, candidateId);
+                if (isSqlSessionFactoryAvailable(candidate)) {
+                    return candidate;
+                }
+                if (logger.isWarnEnabled()) {
+                    logger.warn("Replica SqlSessionFactory '{}' is not available; failing over to next candidate",
+                            candidateId);
+                }
+            } catch (Exception e) {
+                if (logger.isWarnEnabled()) {
+                    logger.warn("Failed to resolve replica SqlSessionFactory '{}'; failing over to next candidate",
+                            candidateId, e);
+                }
+            }
+        }
+
+        if (fallbackToPrimary) {
+            if (logger.isWarnEnabled()) {
+                logger.warn("No replica SqlSessionFactory is available; falling back to primary SqlSessionFactory '{}'",
+                        primaryFactoryBeanId);
+            }
+            return resolveSqlSessionFactoryByBeanId(primaryFactoryBeanId);
+        }
+
+        throw new IllegalStateException("No available replica SqlSessionFactory found in replica pool");
+    }
+
+    /**
+     * Checks whether the given {@link SqlSessionFactory} and its underlying {@link DataSource}
+     * appear open and available for use.
+     * @param factory the SqlSessionFactory to check
+     * @return {@code true} if available, {@code false} if null or closed
+     */
+    protected boolean isSqlSessionFactoryAvailable(@Nullable SqlSessionFactory factory) {
+        if (factory == null) {
+            return false;
+        }
+        Configuration configuration = factory.getConfiguration();
+        Environment env = (configuration != null ? configuration.getEnvironment() : null);
+        DataSource dataSource = (env != null ? env.getDataSource() : null);
+        if (dataSource != null) {
+            try {
+                Method isClosedMethod = dataSource.getClass().getMethod("isClosed");
+                if (Boolean.TRUE.equals(isClosedMethod.invoke(dataSource))) {
+                    return false;
+                }
+            } catch (NoSuchMethodException ignored) {
+                // DataSource does not expose an isClosed() check
+            } catch (Exception e) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Failed to inspect DataSource closed state: {}", e.getMessage());
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Resolves a default routing key from the given {@link Activity} by inspecting
+     * {@code @Hint("transactional")} ({@code target} or {@code tenant}),
+     * {@code @Hint("routing")} ({@code key}), and finally {@link TenantContext#getCurrentTenant()}.
+     * @param activity the current activity
+     * @return the resolved routing key, or {@code null} if none is set
+     */
+    @Nullable
+    public static Object resolveDefaultRoutingKey(@NonNull Activity activity) {
+        HintParameters txHint = activity.peekHint("transactional");
+        if (txHint != null) {
+            String target = txHint.getString("target");
+            if (target != null && !target.isEmpty()) {
+                return target;
+            }
+            String tenant = txHint.getString("tenant");
+            if (tenant != null && !tenant.isEmpty()) {
+                return tenant;
+            }
+        }
+        HintParameters routingHint = activity.peekHint("routing");
+        if (routingHint != null) {
+            String key = routingHint.getString("key");
+            if (key != null && !key.isEmpty()) {
+                return key;
+            }
+        }
+        return TenantContext.getCurrentTenant();
+    }
+
+    /**
+     * Resolves the target {@link SqlSessionFactory} for a routing key using the given
+     * mapping table and fallback configuration.
+     * @param routingKey the resolved routing key, or {@code null}
+     * @param targetBeanIds map of routing keys to {@link SqlSessionFactory} bean IDs
+     * @param defaultBeanId fallback bean ID when {@code lenientFallback} is {@code true}
+     * @param lenientFallback whether to fall back to {@code defaultBeanId} when key is missing or unmapped
+     * @return the resolved {@link SqlSessionFactory}
+     */
+    @NonNull
+    protected SqlSessionFactory resolveTargetSqlSessionFactory(@Nullable Object routingKey,
+                                                               @NonNull Map<Object, String> targetBeanIds,
+                                                               @Nullable String defaultBeanId,
+                                                               boolean lenientFallback) {
+        String beanId = (routingKey != null ? targetBeanIds.get(routingKey) : null);
+        if (beanId == null && routingKey != null) {
+            beanId = targetBeanIds.get(routingKey.toString());
+        }
+        if (beanId == null) {
+            if (!lenientFallback) {
+                throw new IllegalStateException("Cannot determine target SqlSessionFactory for routing key [" +
+                        routingKey + "]");
+            }
+            beanId = defaultBeanId;
+        }
+        return resolveSqlSessionFactoryByBeanId(beanId);
     }
 
     /**

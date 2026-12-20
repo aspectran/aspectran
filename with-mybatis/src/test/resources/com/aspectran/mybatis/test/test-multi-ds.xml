@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE aspectran PUBLIC "-//ASPECTRAN//DTD Aspectran 9.0//EN"
+        "https://aspectran.com/dtd/aspectran-9.dtd">
+<aspectran>
+
+    <!-- Multi-Tenant DataSources -->
+    <bean id="multiDefaultDs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:mybatis_multi_default;MODE=MariaDB;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="tenantADs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:mybatis_multi_tenant_a;MODE=MariaDB;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="tenantBDs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:mybatis_multi_tenant_b;MODE=MariaDB;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+
+    <bean id="multiDefaultSqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{multiDefaultDs}</property>
+        <property name="environmentId">multi-default</property>
+    </bean>
+    <bean id="tenantASqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{tenantADs}</property>
+        <property name="environmentId">tenant-a</property>
+    </bean>
+    <bean id="tenantBSqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{tenantBDs}</property>
+        <property name="environmentId">tenant-b</property>
+    </bean>
+
+    <!-- Lenient Multi-DataSource SqlSessionAgent -->
+    <bean id="multiTenantSqlSession" class="com.aspectran.mybatis.routing.MultiDataSourceSqlSessionAgent">
+        <argument>multiTenantTxAspect</argument>
+        <property name="targetBeanId">multiTenantSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">multiDefaultSqlSessionFactory</property>
+        <property name="targetSqlSessionFactoryBeanIds" type="map">
+            <entry name="tenantA">tenantASqlSessionFactory</entry>
+            <entry name="tenantB">tenantBSqlSessionFactory</entry>
+        </property>
+        <property name="isolationLevelAsString">READ_COMMITTED</property>
+    </bean>
+
+    <bean id="multiTenantMapperProvider" class="com.aspectran.mybatis.test.mapper.TestSqlMapperProvider">
+        <argument>#{multiTenantSqlSession}</argument>
+    </bean>
+
+    <bean id="multiTenantDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{multiTenantMapperProvider}</argument>
+    </bean>
+
+    <bean id="tenantMemberService" class="com.aspectran.mybatis.test.service.TenantMemberService">
+        <property name="testDao">#{multiTenantDao}</property>
+    </bean>
+
+    <!-- Strict Multi-DataSource SqlSessionAgent (lenientFallback = false) -->
+    <bean id="strictMultiTenantSqlSession" class="com.aspectran.mybatis.routing.MultiDataSourceSqlSessionAgent">
+        <argument>strictTenantTxAspect</argument>
+        <property name="targetBeanId">strictMultiTenantSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">multiDefaultSqlSessionFactory</property>
+        <property name="targetSqlSessionFactoryBeanIds" type="map">
+            <entry name="tenantA">tenantASqlSessionFactory</entry>
+        </property>
+        <property name="lenientFallback" valueType="boolean">false</property>
+    </bean>
+
+    <bean id="strictMultiTenantMapperProvider" class="com.aspectran.mybatis.test.mapper.TestSqlMapperProvider">
+        <argument>#{strictMultiTenantSqlSession}</argument>
+    </bean>
+
+    <bean id="strictMultiTenantDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{strictMultiTenantMapperProvider}</argument>
+    </bean>
+
+    <!-- Replica Pool (HikariDataSource so close() triggers failover/fallback) -->
+    <bean id="poolPrimaryDs" class="com.zaxxer.hikari.HikariDataSource" destroyMethod="close">
+        <argument>
+            <bean class="com.zaxxer.hikari.HikariConfig">
+                <property name="driverClassName">org.h2.Driver</property>
+                <property name="jdbcUrl">jdbc:h2:mem:mybatis_pool_primary;MODE=MariaDB;AUTOCOMMIT=OFF;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+                <property name="username">sa</property>
+                <property name="password"/>
+            </bean>
+        </argument>
+    </bean>
+    <bean id="poolReplica1Ds" class="com.zaxxer.hikari.HikariDataSource" destroyMethod="close">
+        <argument>
+            <bean class="com.zaxxer.hikari.HikariConfig">
+                <property name="driverClassName">org.h2.Driver</property>
+                <property name="jdbcUrl">jdbc:h2:mem:mybatis_pool_replica1;MODE=MariaDB;AUTOCOMMIT=OFF;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+                <property name="username">sa</property>
+                <property name="password"/>
+            </bean>
+        </argument>
+    </bean>
+    <bean id="poolReplica2Ds" class="com.zaxxer.hikari.HikariDataSource" destroyMethod="close">
+        <argument>
+            <bean class="com.zaxxer.hikari.HikariConfig">
+                <property name="driverClassName">org.h2.Driver</property>
+                <property name="jdbcUrl">jdbc:h2:mem:mybatis_pool_replica2;MODE=MariaDB;AUTOCOMMIT=OFF;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+                <property name="username">sa</property>
+                <property name="password"/>
+            </bean>
+        </argument>
+    </bean>
+
+    <bean id="poolPrimarySqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{poolPrimaryDs}</property>
+        <property name="environmentId">pool-primary</property>
+    </bean>
+    <bean id="poolReplica1SqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{poolReplica1Ds}</property>
+        <property name="environmentId">pool-replica-1</property>
+    </bean>
+    <bean id="poolReplica2SqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{poolReplica2Ds}</property>
+        <property name="environmentId">pool-replica-2</property>
+    </bean>
+
+    <bean id="poolRoutingSqlSession" class="com.aspectran.mybatis.routing.RoutingSqlSessionAgent">
+        <argument>poolPrimaryTxAspect</argument>
+        <argument>poolReplicaTxAspect</argument>
+        <property name="targetBeanId">poolRoutingSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">poolPrimarySqlSessionFactory</property>
+        <property name="replicaSqlSessionFactoryBeanIds" type="array">
+            <value>poolReplica1SqlSessionFactory</value>
+            <value>poolReplica2SqlSessionFactory</value>
+        </property>
+        <property name="fallbackToPrimaryOnReplicaUnavailable" valueType="boolean">true</property>
+        <property name="readOnlyRollbackOnClose" valueType="boolean">true</property>
+    </bean>
+
+    <bean id="poolSqlMapperProvider" class="com.aspectran.mybatis.test.mapper.TestSqlMapperProvider">
+        <argument>#{poolRoutingSqlSession}</argument>
+    </bean>
+
+    <bean id="poolDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{poolSqlMapperProvider}</argument>
+    </bean>
+
+</aspectran>

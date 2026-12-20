@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE aspectran PUBLIC "-//ASPECTRAN//DTD Aspectran 9.0//EN"
+        "https://aspectran.com/dtd/aspectran-9.dtd">
+<aspectran>
+
+    <bean id="obsDataSource" class="com.zaxxer.hikari.HikariDataSource" destroyMethod="close">
+        <argument>
+            <bean class="com.zaxxer.hikari.HikariConfig">
+                <property name="driverClassName">org.h2.Driver</property>
+                <property name="jdbcUrl">jdbc:h2:mem:mybatis_obs_db;MODE=MariaDB;AUTOCOMMIT=OFF;DB_CLOSE_DELAY=-1;INIT=RUNSCRIPT FROM 'classpath:com/aspectran/mybatis/test/test-schema.sql'</property>
+                <property name="username">sa</property>
+                <property name="password"/>
+            </bean>
+        </argument>
+    </bean>
+
+    <bean id="obsSqlSessionFactory" class="com.aspectran.mybatis.SqlSessionFactoryBean">
+        <property name="configLocation">classpath:com/aspectran/mybatis/test/mybatis-config.xml</property>
+        <property name="dataSource">#{obsDataSource}</property>
+        <property name="environmentId">observability</property>
+        <property name="queryMonitorEnabled" valueType="boolean">true</property>
+    </bean>
+
+    <bean id="obsSqlSession" class="com.aspectran.mybatis.DefaultSqlSessionAgent">
+        <argument>obsTxAspect</argument>
+        <property name="targetBeanId">obsSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">obsSqlSessionFactory</property>
+    </bean>
+
+    <bean id="obsMapperProvider" class="com.aspectran.mybatis.test.mapper.TestSqlMapperProvider">
+        <argument>#{obsSqlSession}</argument>
+    </bean>
+
+    <bean id="obsDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{obsMapperProvider}</argument>
+    </bean>
+
+</aspectran>

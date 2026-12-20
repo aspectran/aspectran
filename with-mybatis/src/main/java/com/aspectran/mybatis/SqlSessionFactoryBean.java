@@ -26,6 +26,7 @@ import com.aspectran.mybatis.auditing.AuditingInterceptor;
 import com.aspectran.mybatis.auditing.AuditorAware;
 import com.aspectran.mybatis.auditing.DateTimeProvider;
 import com.aspectran.mybatis.mapper.MapperScanner;
+import com.aspectran.mybatis.metrics.MyBatisQueryMonitorInterceptor;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ClassUtils;
 import com.aspectran.utils.ResourceUtils;
@@ -128,6 +129,10 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
     private AuditorAware<?> auditorAware;
 
     private DateTimeProvider dateTimeProvider;
+
+    private boolean queryMonitorEnabled;
+
+    private long slowQueryThresholdMillis = -1L;
 
     private Configuration configuration;
 
@@ -310,6 +315,41 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
     }
 
     /**
+     * Returns whether {@link MyBatisQueryMonitorInterceptor} is automatically
+     * registered on the built {@link Configuration}.
+     * @return {@code true} if query monitoring is enabled, {@code false} otherwise
+     */
+    public boolean isQueryMonitorEnabled() {
+        return queryMonitorEnabled;
+    }
+
+    /**
+     * Sets whether to automatically register {@link MyBatisQueryMonitorInterceptor}
+     * on the built {@link Configuration}.
+     * @param queryMonitorEnabled {@code true} to enable query monitoring
+     */
+    public void setQueryMonitorEnabled(boolean queryMonitorEnabled) {
+        this.queryMonitorEnabled = queryMonitorEnabled;
+    }
+
+    /**
+     * Returns the slow-query logging threshold in milliseconds.
+     * @return the slow-query threshold in milliseconds, or non-positive if disabled
+     */
+    public long getSlowQueryThresholdMillis() {
+        return slowQueryThresholdMillis;
+    }
+
+    /**
+     * Sets the slow-query logging threshold in milliseconds. Setting a positive value
+     * automatically registers {@link MyBatisQueryMonitorInterceptor}.
+     * @param slowQueryThresholdMillis slow-query warning threshold in milliseconds
+     */
+    public void setSlowQueryThresholdMillis(long slowQueryThresholdMillis) {
+        this.slowQueryThresholdMillis = slowQueryThresholdMillis;
+    }
+
+    /**
      * Sets the MyBatis configuration.
      * @param configuration the MyBatis configuration
      */
@@ -385,6 +425,7 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
             registerTypeHandlers(configuration);
             registerPlugins(configuration);
             configureAuditing(configuration);
+            configureQueryMonitor(configuration);
 
             Environment env = this.environment;
             if (env == null && dataSource != null) {
@@ -497,6 +538,18 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
         if (handler != null) {
             cfg.addInterceptor(new AuditingInterceptor(handler));
         }
+    }
+
+    private void configureQueryMonitor(@NonNull Configuration cfg) {
+        if (!queryMonitorEnabled && slowQueryThresholdMillis <= 0) {
+            return;
+        }
+        for (Interceptor existing : cfg.getInterceptors()) {
+            if (existing instanceof MyBatisQueryMonitorInterceptor) {
+                return;
+            }
+        }
+        cfg.addInterceptor(new MyBatisQueryMonitorInterceptor(slowQueryThresholdMillis));
     }
 
     @Nullable

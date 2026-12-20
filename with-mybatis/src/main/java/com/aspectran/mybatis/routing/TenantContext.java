@@ -1,0 +1,100 @@
+/*
+ * Copyright (c) 2008-present The Aspectran Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.aspectran.mybatis.routing;
+
+import com.aspectran.utils.Assert;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+
+import java.util.function.Supplier;
+
+/**
+ * Thread-bound holder for the current tenant identifier in multi-tenant
+ * MyBatis applications.
+ *
+ * <p>Can be used with {@link MultiDataSourceSqlSessionAgent} for database-per-tenant
+ * routing or inside mapper SQL / auditing handlers to obtain the active tenant.</p>
+ */
+public final class TenantContext {
+
+    private static final ThreadLocal<String> currentTenant = new ThreadLocal<>();
+
+    private TenantContext() {
+    }
+
+    /**
+     * Returns the tenant identifier bound to the current thread, or {@code null}.
+     * @return the current tenant identifier
+     */
+    @Nullable
+    public static String getCurrentTenant() {
+        return currentTenant.get();
+    }
+
+    /**
+     * Binds the given tenant identifier to the current thread.
+     * Passing {@code null} clears the binding.
+     * @param tenantId the tenant identifier
+     */
+    public static void setCurrentTenant(@Nullable String tenantId) {
+        if (tenantId == null) {
+            currentTenant.remove();
+        } else {
+            currentTenant.set(tenantId);
+        }
+    }
+
+    /**
+     * Clears the tenant identifier bound to the current thread.
+     */
+    public static void clear() {
+        currentTenant.remove();
+    }
+
+    /**
+     * Executes the given {@link Supplier} with the specified tenant bound to the
+     * current thread, restoring any previous tenant binding afterward.
+     * @param <T> the result type
+     * @param tenantId the tenant identifier to bind
+     * @param action the action to execute
+     * @return the result returned by {@code action}
+     */
+    public static <T> T executeWithTenant(@Nullable String tenantId, @NonNull Supplier<T> action) {
+        Assert.notNull(action, "action must not be null");
+        String previous = currentTenant.get();
+        setCurrentTenant(tenantId);
+        try {
+            return action.get();
+        } finally {
+            setCurrentTenant(previous);
+        }
+    }
+
+    /**
+     * Executes the given {@link Runnable} with the specified tenant bound to the
+     * current thread, restoring any previous tenant binding afterward.
+     * @param tenantId the tenant identifier to bind
+     * @param action the action to execute
+     */
+    public static void runWithTenant(@Nullable String tenantId, @NonNull Runnable action) {
+        Assert.notNull(action, "action must not be null");
+        executeWithTenant(tenantId, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+}
