@@ -61,7 +61,7 @@ class InstantActivitySupportTest {
     @Test
     void testExecuteInActivityWithCurrentActivity() {
         // Enclose within an existing activity
-        String result = sampleSupport.runInstantActivity(() -> {
+        String result = sampleSupport.runInNewActivity(() -> {
             assertTrue(sampleSupport.hasCurrentActivity());
             Activity parentActivity = sampleSupport.getCurrentActivity();
 
@@ -80,13 +80,27 @@ class InstantActivitySupportTest {
     }
 
     @Test
+    void testExecuteInNewActivityCreatesDistinctActivity() {
+        String result = sampleSupport.runInNewActivity(() -> {
+            assertTrue(sampleSupport.hasCurrentActivity());
+            Activity parentActivity = sampleSupport.getCurrentActivity();
+            return sampleSupport.runInNewActivity(() -> {
+                assertTrue(sampleSupport.hasCurrentActivity());
+                assertFalse(parentActivity == sampleSupport.getCurrentActivity());
+                return "executed-in-new";
+            });
+        });
+        assertEquals("executed-in-new", result);
+    }
+
+    @Test
     void testExecuteInActivityNullAction() {
         assertThrows(IllegalArgumentException.class, () -> sampleSupport.runAction(null));
     }
 
     @Test
-    void testInstantActivityNullAction() {
-        assertThrows(IllegalArgumentException.class, () -> sampleSupport.runInstantActivity(null));
+    void testExecuteInNewActivityNullAction() {
+        assertThrows(IllegalArgumentException.class, () -> sampleSupport.runInNewActivity(null));
     }
 
     private static class SampleSupport extends InstantActivitySupport {
@@ -95,8 +109,8 @@ class InstantActivitySupportTest {
             return executeInActivity(action);
         }
 
-        public <V> V runInstantActivity(InstantAction<V> action) {
-            return instantActivity(action);
+        public <V> V runInNewActivity(InstantAction<V> action) {
+            return executeInNewActivity(action);
         }
 
     }

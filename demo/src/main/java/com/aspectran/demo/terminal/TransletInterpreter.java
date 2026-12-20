@@ -124,7 +124,7 @@ public class TransletInterpreter extends InstantActivitySupport {
 
         try {
             requestName = COMMANDS_PREFIX + requestName;
-            instantActivity(requestName);
+            executeInNewActivity(requestName);
         } catch (Exception e) {
             logger.error("Failed to execute translet: {}", requestName, e);
         }

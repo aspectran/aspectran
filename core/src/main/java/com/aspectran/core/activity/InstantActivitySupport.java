@@ -32,9 +32,9 @@ import org.jspecify.annotations.NonNull;
  * Convenience base class that exposes the current {@link ActivityContext}
  * and provides helpers to execute short-lived, programmatic activities.
  * <p>Subclasses typically get injected with the {@link ActivityContext} by the container
- * and can then call convenience methods like {@link #instantActivity(InstantAction)}
- * or {@link #instantActivity(String, MethodType)} to run work within a proper
- * activity/transactional boundary without having to manage the plumbing.</p>
+ * and can then call convenience methods like {@link #executeInActivity(InstantAction)},
+ * {@link #executeInNewActivity(InstantAction)}, or {@link #executeInNewActivity(String, MethodType)}
+ * to run work within a proper activity/transactional boundary without having to manage the plumbing.</p>
  *
  * <p>Created: 29/09/2019</p>
  */
@@ -169,7 +169,7 @@ public abstract class InstantActivitySupport implements ActivityContextAware {
                 throw new InstantActivityException(e);
             }
         } else {
-            return instantActivity(instantAction);
+            return executeInNewActivity(instantAction);
         }
     }
 
@@ -182,7 +182,7 @@ public abstract class InstantActivitySupport implements ActivityContextAware {
      * @throws IllegalArgumentException if {@code instantAction} is {@code null}
      * @throws InstantActivityException if any error occurs while preparing or performing the activity
      */
-    protected <V> V instantActivity(InstantAction<V> instantAction) {
+    protected <V> V executeInNewActivity(InstantAction<V> instantAction) {
         Assert.notNull(instantAction, "instantAction must not be null");
         try {
             InstantActivity activity = new InstantActivity(getActivityContext());
@@ -194,26 +194,26 @@ public abstract class InstantActivitySupport implements ActivityContextAware {
 
     /**
      * Performs a request identified by its name using the default request method ({@link MethodType#GET})
-     * within an instant activity that inherits state from the current activity.
+     * within a freshly created instant activity that inherits state from the current activity.
      * @param requestName the request name to execute; must not be blank
      * @throws IllegalArgumentException if {@code requestName} is {@code null} or empty
      * @throws IllegalStateException if there is no current {@link Translet}
      * @throws InstantActivityException if any error occurs while preparing or performing the activity
      */
-    protected void instantActivity(String requestName) {
-        instantActivity(requestName, MethodType.GET);
+    protected void executeInNewActivity(String requestName) {
+        executeInNewActivity(requestName, MethodType.GET);
     }
 
     /**
-     * Performs a request identified by its name and method within an instant activity that
-     * inherits state (e.g., adapters, locale, etc.) from the current activity.
+     * Performs a request identified by its name and method within a freshly created instant activity
+     * that inherits state (e.g., adapters, locale, etc.) from the current activity.
      * @param requestName the request name to execute; must not be blank
      * @param requestMethod the request method to use (e.g., GET or POST)
      * @throws IllegalArgumentException if {@code requestName} is {@code null} or empty, or {@code requestMethod} is {@code null}
      * @throws IllegalStateException if there is no current {@link Translet}
      * @throws InstantActivityException if any error occurs while preparing or performing the activity
      */
-    protected void instantActivity(String requestName, MethodType requestMethod) {
+    protected void executeInNewActivity(String requestName, MethodType requestMethod) {
         Assert.hasLength(requestName, "requestName must not be null or empty");
         Assert.notNull(requestMethod, "requestMethod must not be null");
 
