@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aspectran.mybatis.test.audited.AuditedRecordMapper">
+
+    <insert id="insertRecord" parameterType="auditedRecord" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO audited_record (code, title, created_at, updated_at, created_by, updated_by)
+        VALUES (#{code}, #{title}, #{createdAt}, #{updatedAt}, #{createdBy}, #{updatedBy})
+    </insert>
+
+    <update id="updateRecord">
+        UPDATE audited_record
+        SET title = #{record.title},
+            updated_at = #{record.updatedAt},
+            updated_by = #{record.updatedBy}
+        WHERE id = #{record.id}
+    </update>
+
+    <select id="findById" resultType="auditedRecord">
+        SELECT id, code, title,
+               created_at AS createdAt,
+               updated_at AS updatedAt,
+               created_by AS createdBy,
+               updated_by AS updatedBy
+        FROM audited_record
+        WHERE id = #{id}
+    </select>
+
+    <select id="findByTitle" resultType="auditedRecord">
+        SELECT id, code, title,
+               created_at AS createdAt,
+               updated_at AS updatedAt,
+               created_by AS createdBy,
+               updated_by AS updatedBy
+        FROM audited_record
+        WHERE title = #{title}
+    </select>
+
+    <select id="findAll" resultType="auditedRecord">
+        SELECT id, code, title,
+               created_at AS createdAt,
+               updated_at AS updatedAt,
+               created_by AS createdBy,
+               updated_by AS updatedBy
+        FROM audited_record
+        ORDER BY id
+    </select>
+
+</mapper>

@@ -20,6 +20,8 @@ import com.aspectran.core.activity.ActivityPerformException;
 import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.activity.InstantActivity;
 import com.aspectran.core.activity.InstantActivitySupport;
+import com.aspectran.mybatis.exception.MyBatisDataAccessException;
+import com.aspectran.mybatis.exception.MyBatisExceptionTranslator;
 import com.aspectran.utils.Assert;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -45,6 +47,9 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
 
     private TransactionDefinition defaultDefinition = TransactionDefinition.defaults();
 
+    @Nullable
+    private MyBatisExceptionTranslator exceptionTranslator;
+
     /**
      * Returns the default {@link TransactionDefinition} used by
      * {@link #execute(TransactionCallback)}.
@@ -62,6 +67,25 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
     public void setDefaultDefinition(@NonNull TransactionDefinition defaultDefinition) {
         Assert.notNull(defaultDefinition, "defaultDefinition must not be null");
         this.defaultDefinition = defaultDefinition;
+    }
+
+    /**
+     * Returns the {@link MyBatisExceptionTranslator} configured on this template, if any.
+     * @return the exception translator, or {@code null}
+     */
+    @Nullable
+    public MyBatisExceptionTranslator getExceptionTranslator() {
+        return exceptionTranslator;
+    }
+
+    /**
+     * Sets an optional {@link MyBatisExceptionTranslator} used to translate
+     * MyBatis/JDBC exceptions (including commit-time failures) into
+     * {@link MyBatisDataAccessException}.
+     * @param exceptionTranslator the exception translator
+     */
+    public void setExceptionTranslator(@Nullable MyBatisExceptionTranslator exceptionTranslator) {
+        this.exceptionTranslator = exceptionTranslator;
     }
 
     /**
@@ -170,7 +194,7 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
             if (status.isRollbackOnly() || definition.rollbackOn(ex)) {
                 TransactionContext.markRollbackOnly(currentActivity);
             }
-            rethrow(ex);
+            rethrow(translateIfPossible(ex));
             return null; // unreachable
         } finally {
             if (pushedHintCount > 0) {
@@ -225,15 +249,25 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
             });
         } catch (ActivityPerformException e) {
             Throwable cause = unwrapPerformException(e);
-            rethrow(cause);
+            rethrow(translateIfPossible(cause));
             return null; // unreachable
         }
 
         Throwable suppressedRollbackEx = noRollbackException.get();
         if (suppressedRollbackEx != null) {
-            rethrow(suppressedRollbackEx);
+            rethrow(translateIfPossible(suppressedRollbackEx));
         }
         return result;
+    }
+
+    private @NonNull Throwable translateIfPossible(@NonNull Throwable ex) {
+        if (exceptionTranslator != null && ex instanceof RuntimeException re) {
+            MyBatisDataAccessException translated = exceptionTranslator.translateExceptionIfPossible(re);
+            if (translated != null) {
+                return translated;
+            }
+        }
+        return ex;
     }
 
     private static Throwable unwrapPerformException(@NonNull ActivityPerformException e) {
