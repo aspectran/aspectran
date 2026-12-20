@@ -18,19 +18,27 @@ package com.aspectran.jpa;
 import com.aspectran.core.activity.InstantActivitySupport;
 import com.aspectran.core.component.bean.ablility.DisposableBean;
 import com.aspectran.core.component.bean.ablility.InitializableFactoryBean;
+import com.aspectran.jpa.auditing.AuditingEntityListener;
+import com.aspectran.jpa.auditing.AuditingHandler;
+import com.aspectran.jpa.auditing.AuditorAware;
+import com.aspectran.jpa.auditing.DateTimeProvider;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ClassScanner;
+import com.aspectran.utils.ClassUtils;
 import jakarta.persistence.Converter;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.Persistence;
 import jakarta.persistence.PersistenceConfiguration;
 import jakarta.persistence.PersistenceUnitTransactionType;
 import jakarta.persistence.SharedCacheMode;
 import jakarta.persistence.ValidationMode;
 import jakarta.persistence.spi.PersistenceProvider;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -64,11 +72,23 @@ import java.util.Set;
 public class EntityManagerFactoryBean extends InstantActivitySupport
         implements InitializableFactoryBean<EntityManagerFactory>, DisposableBean {
 
+    private static final Logger logger = LoggerFactory.getLogger(EntityManagerFactoryBean.class);
+
     private static final String JAKARTA_NON_JTA_DATASOURCE = "jakarta.persistence.nonJtaDataSource";
 
     private static final String JAKARTA_JTA_DATASOURCE = "jakarta.persistence.jtaDataSource";
 
+    private static final String HIBERNATE_PROVIDER = "org.hibernate.jpa.HibernatePersistenceProvider";
+
+    private static final String ECLIPSELINK_PROVIDER = "org.eclipse.persistence.jpa.PersistenceProvider";
+
+    private static final String HIBERNATE_CLASSLOADERS = "hibernate.classLoaders";
+
+    private static final String BEAN_VALIDATION_FACTORY_CLASS = "jakarta.validation.ValidatorFactory";
+
     private String persistenceUnitName;
+
+    private boolean usePersistenceXml;
 
     private String provider;
 
@@ -85,6 +105,20 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     private SharedCacheMode sharedCacheMode;
 
     private ValidationMode validationMode;
+
+    private Object validationFactory;
+
+    private boolean autoDetectValidationFactory = true;
+
+    private boolean autoConfigureHibernateClassLoader = true;
+
+    private AuditingHandler auditingHandler;
+
+    private AuditorAware<?> auditorAware;
+
+    private DateTimeProvider dateTimeProvider;
+
+    private AuditingHandler registeredAuditingHandler;
 
     private String[] packagesToScan;
 
@@ -126,6 +160,25 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     public void setPersistenceUnitName(String persistenceUnitName) {
         checkNotInitialized();
         this.persistenceUnitName = persistenceUnitName;
+    }
+
+    /**
+     * Returns whether to bootstrap from {@code META-INF/persistence.xml} instead of
+     * building a programmatic {@link PersistenceConfiguration}.
+     * @return {@code true} if {@code persistence.xml} bootstrap is enabled
+     */
+    public boolean isUsePersistenceXml() {
+        return usePersistenceXml;
+    }
+
+    /**
+     * Sets whether to bootstrap from {@code META-INF/persistence.xml} via
+     * {@link Persistence#createEntityManagerFactory(String, Map)}.
+     * @param usePersistenceXml {@code true} to load from {@code persistence.xml}, {@code false} otherwise
+     */
+    public void setUsePersistenceXml(boolean usePersistenceXml) {
+        checkNotInitialized();
+        this.usePersistenceXml = usePersistenceXml;
     }
 
     /**
@@ -274,6 +327,97 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     }
 
     /**
+     * Returns the Bean Validation {@code ValidatorFactory} configured on this factory bean.
+     * @return the validation factory, or {@code null}
+     */
+    public Object getValidationFactory() {
+        return validationFactory;
+    }
+
+    /**
+     * Sets the Jakarta Bean Validation {@code ValidatorFactory} to pass as
+     * {@link PersistenceConfiguration#VALIDATION_FACTORY}.
+     * @param validationFactory the {@code jakarta.validation.ValidatorFactory} instance
+     */
+    public void setValidationFactory(Object validationFactory) {
+        checkNotInitialized();
+        this.validationFactory = validationFactory;
+    }
+
+    /**
+     * Returns whether to automatically detect a unique {@code jakarta.validation.ValidatorFactory}
+     * bean from the bean registry when {@link #getValidationFactory()} is not explicitly set.
+     * @return {@code true} if auto-detection is enabled (default), {@code false} otherwise
+     */
+    public boolean isAutoDetectValidationFactory() {
+        return autoDetectValidationFactory;
+    }
+
+    /**
+     * Sets whether to automatically detect a unique {@code jakarta.validation.ValidatorFactory}
+     * bean from the bean registry.
+     * @param autoDetectValidationFactory {@code true} to auto-detect, {@code false} to disable
+     */
+    public void setAutoDetectValidationFactory(boolean autoDetectValidationFactory) {
+        checkNotInitialized();
+        this.autoDetectValidationFactory = autoDetectValidationFactory;
+    }
+
+    /**
+     * Returns whether to automatically pass the Aspectran {@link ClassLoader} to
+     * Hibernate via {@code hibernate.classLoaders} when not explicitly configured.
+     * @return {@code true} if automatic Hibernate classloader setup is enabled (default)
+     */
+    public boolean isAutoConfigureHibernateClassLoader() {
+        return autoConfigureHibernateClassLoader;
+    }
+
+    /**
+     * Sets whether to automatically pass the Aspectran {@link ClassLoader} to
+     * Hibernate via {@code hibernate.classLoaders}.
+     * @param autoConfigureHibernateClassLoader {@code true} to auto-configure, {@code false} to disable
+     */
+    public void setAutoConfigureHibernateClassLoader(boolean autoConfigureHibernateClassLoader) {
+        checkNotInitialized();
+        this.autoConfigureHibernateClassLoader = autoConfigureHibernateClassLoader;
+    }
+
+    /**
+     * Returns the {@link AuditingHandler} configured on this factory bean, if any.
+     * @return the auditing handler
+     */
+    public AuditingHandler getAuditingHandler() {
+        return auditingHandler;
+    }
+
+    /**
+     * Sets the {@link AuditingHandler} to bind to {@link AuditingEntityListener}.
+     * @param auditingHandler the auditing handler
+     */
+    public void setAuditingHandler(AuditingHandler auditingHandler) {
+        checkNotInitialized();
+        this.auditingHandler = auditingHandler;
+    }
+
+    /**
+     * Sets the {@link AuditorAware} strategy used when creating a default {@link AuditingHandler}.
+     * @param auditorAware the auditor aware strategy
+     */
+    public void setAuditorAware(AuditorAware<?> auditorAware) {
+        checkNotInitialized();
+        this.auditorAware = auditorAware;
+    }
+
+    /**
+     * Sets the {@link DateTimeProvider} strategy used when creating a default {@link AuditingHandler}.
+     * @param dateTimeProvider the date time provider
+     */
+    public void setDateTimeProvider(DateTimeProvider dateTimeProvider) {
+        checkNotInitialized();
+        this.dateTimeProvider = dateTimeProvider;
+    }
+
+    /**
      * Returns the base packages to scan for JPA managed classes.
      * @return the packages to scan, or {@code null} to fall back to the bean registry's base packages
      */
@@ -394,55 +538,26 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     @Override
     public void initialize() throws Exception {
         if (entityManagerFactory == null) {
+            Assert.hasText(persistenceUnitName, "persistenceUnitName must not be null or empty");
+
+            Map<String, Object> propertiesToUse = buildInitialProperties();
+
             PersistenceConfiguration configuration = configuration();
+            if (configuration == null && usePersistenceXml) {
+                preConfigure(propertiesToUse);
+                applyHibernateClassLoaderIfNeeded(provider, propertiesToUse);
+                configureAuditing();
+                entityManagerFactory = Persistence.createEntityManagerFactory(persistenceUnitName, propertiesToUse);
+                postConfigure(entityManagerFactory);
+                return;
+            }
+
             if (configuration == null) {
-                Assert.hasText(persistenceUnitName, "persistenceUnitName must not be null or empty");
                 configuration = new PersistenceConfiguration(persistenceUnitName);
             }
 
-            if (provider != null) {
-                configuration.provider(provider);
-            }
-            if (transactionType != null) {
-                configuration.transactionType(transactionType);
-            }
-            if (nonJtaDataSourceName != null) {
-                configuration.nonJtaDataSource(nonJtaDataSourceName);
-            }
-            if (jtaDataSourceName != null) {
-                configuration.jtaDataSource(jtaDataSourceName);
-            }
-            if (sharedCacheMode != null) {
-                configuration.sharedCacheMode(sharedCacheMode);
-            }
-            if (validationMode != null) {
-                configuration.validationMode(validationMode);
-            }
-            if (mappingFiles != null) {
-                for (String mappingFile : mappingFiles) {
-                    if (mappingFile != null) {
-                        configuration.mappingFile(mappingFile);
-                    }
-                }
-            }
-            if (managedClasses != null) {
-                for (Class<?> managedClass : managedClasses) {
-                    if (managedClass != null && !configuration.managedClasses().contains(managedClass)) {
-                        configuration.managedClass(managedClass);
-                    }
-                }
-            }
+            applyConfigurationSettings(configuration);
 
-            Map<String, Object> propertiesToUse = new HashMap<>();
-            if (nonJtaDataSource != null) {
-                propertiesToUse.put(JAKARTA_NON_JTA_DATASOURCE, nonJtaDataSource);
-            }
-            if (jtaDataSource != null) {
-                propertiesToUse.put(JAKARTA_JTA_DATASOURCE, jtaDataSource);
-            }
-            if (properties != null) {
-                propertiesToUse.putAll(properties);
-            }
             preConfigure(propertiesToUse);
             configuration.properties(propertiesToUse);
 
@@ -450,10 +565,127 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
             scanManagedClasses(configuration);
 
             preConfigure(configuration);
+            applyHibernateClassLoaderIfNeeded(configuration);
+            configureAuditing();
 
             entityManagerFactory = configuration.createEntityManagerFactory();
             postConfigure(entityManagerFactory);
         }
+    }
+
+    private @NonNull Map<String, Object> buildInitialProperties() {
+        Map<String, Object> propertiesToUse = new HashMap<>();
+        if (nonJtaDataSource != null) {
+            propertiesToUse.put(JAKARTA_NON_JTA_DATASOURCE, nonJtaDataSource);
+        }
+        if (jtaDataSource != null) {
+            propertiesToUse.put(JAKARTA_JTA_DATASOURCE, jtaDataSource);
+        }
+        if (properties != null) {
+            propertiesToUse.putAll(properties);
+        }
+        if (validationFactory != null) {
+            propertiesToUse.putIfAbsent(PersistenceConfiguration.VALIDATION_FACTORY, validationFactory);
+        } else if (autoDetectValidationFactory &&
+                validationMode != ValidationMode.NONE &&
+                !propertiesToUse.containsKey(PersistenceConfiguration.VALIDATION_FACTORY)) {
+            Object detected = detectValidationFactory();
+            if (detected != null) {
+                propertiesToUse.put(PersistenceConfiguration.VALIDATION_FACTORY, detected);
+            }
+        }
+        return propertiesToUse;
+    }
+
+    private void applyConfigurationSettings(@NonNull PersistenceConfiguration configuration) {
+        if (provider != null) {
+            configuration.provider(provider);
+        }
+        if (transactionType != null) {
+            configuration.transactionType(transactionType);
+        }
+        if (nonJtaDataSourceName != null) {
+            configuration.nonJtaDataSource(nonJtaDataSourceName);
+        }
+        if (jtaDataSourceName != null) {
+            configuration.jtaDataSource(jtaDataSourceName);
+        }
+        if (sharedCacheMode != null) {
+            configuration.sharedCacheMode(sharedCacheMode);
+        }
+        if (validationMode != null) {
+            configuration.validationMode(validationMode);
+        }
+        if (mappingFiles != null) {
+            for (String mappingFile : mappingFiles) {
+                if (mappingFile != null) {
+                    configuration.mappingFile(mappingFile);
+                }
+            }
+        }
+        if (managedClasses != null) {
+            for (Class<?> managedClass : managedClasses) {
+                if (managedClass != null && !configuration.managedClasses().contains(managedClass)) {
+                    configuration.managedClass(managedClass);
+                }
+            }
+        }
+    }
+
+    private Object detectValidationFactory() {
+        ClassLoader classLoader = getActivityContext().getClassLoader();
+        if (!ClassUtils.isPresent(BEAN_VALIDATION_FACTORY_CLASS, classLoader)) {
+            return null;
+        }
+        try {
+            Class<?> vfClass = ClassUtils.classForName(BEAN_VALIDATION_FACTORY_CLASS, false, classLoader);
+            Object[] beans = getBeanRegistry().getBeansOfType(vfClass);
+            if (beans != null && beans.length == 1) {
+                return beans[0];
+            }
+        } catch (Exception e) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("Skipping ValidatorFactory auto-detection: {}", e.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private void applyHibernateClassLoaderIfNeeded(@NonNull PersistenceConfiguration configuration) {
+        if (!autoConfigureHibernateClassLoader ||
+                configuration.properties().containsKey(HIBERNATE_CLASSLOADERS)) {
+            return;
+        }
+        if (isHibernateProvider(configuration.provider())) {
+            ClassLoader classLoader = getActivityContext().getClassLoader();
+            if (classLoader != null) {
+                configuration.property(HIBERNATE_CLASSLOADERS, classLoader);
+            }
+        }
+    }
+
+    private void applyHibernateClassLoaderIfNeeded(String explicitProvider, @NonNull Map<String, Object> properties) {
+        if (!autoConfigureHibernateClassLoader || properties.containsKey(HIBERNATE_CLASSLOADERS)) {
+            return;
+        }
+        if (isHibernateProvider(explicitProvider)) {
+            ClassLoader classLoader = getActivityContext().getClassLoader();
+            if (classLoader != null) {
+                properties.put(HIBERNATE_CLASSLOADERS, classLoader);
+            }
+        }
+    }
+
+    private boolean isHibernateProvider(String providerName) {
+        if (HIBERNATE_PROVIDER.equals(providerName)) {
+            return true;
+        }
+        if (providerName != null) {
+            return false;
+        }
+        ClassLoader classLoader = getActivityContext().getClassLoader();
+        return (ClassUtils.isPresent(HIBERNATE_PROVIDER, classLoader) &&
+                !ClassUtils.isPresent(ECLIPSELINK_PROVIDER, classLoader));
     }
 
     /**
@@ -471,12 +703,63 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
      */
     @Override
     public void destroy() throws Exception {
+        if (registeredAuditingHandler != null) {
+            AuditingEntityListener.unregisterHandler(getActivityContext().getClassLoader(), registeredAuditingHandler);
+            registeredAuditingHandler = null;
+        }
         if (entityManagerFactory != null) {
             if (entityManagerFactory.isOpen()) {
                 entityManagerFactory.close();
             }
             entityManagerFactory = null;
         }
+    }
+
+    private void configureAuditing() {
+        AuditingHandler handlerToUse = this.auditingHandler;
+        if (handlerToUse == null) {
+            handlerToUse = detectBean(AuditingHandler.class);
+        }
+        if (handlerToUse == null) {
+            AuditorAware<?> resolvedAuditorAware = (this.auditorAware != null ?
+                    this.auditorAware : detectBean(AuditorAware.class));
+            DateTimeProvider resolvedDateTimeProvider = (this.dateTimeProvider != null ?
+                    this.dateTimeProvider : detectBean(DateTimeProvider.class));
+            if (resolvedAuditorAware != null || resolvedDateTimeProvider != null) {
+                handlerToUse = new AuditingHandler();
+                if (resolvedAuditorAware != null) {
+                    handlerToUse.setAuditorAware(resolvedAuditorAware);
+                }
+                if (resolvedDateTimeProvider != null) {
+                    handlerToUse.setDateTimeProvider(resolvedDateTimeProvider);
+                }
+            }
+        } else {
+            if (this.auditorAware != null && handlerToUse.getAuditorAware() == null) {
+                handlerToUse.setAuditorAware(this.auditorAware);
+            }
+            if (this.dateTimeProvider != null) {
+                handlerToUse.setDateTimeProvider(this.dateTimeProvider);
+            }
+        }
+        if (handlerToUse != null) {
+            AuditingEntityListener.registerHandler(getActivityContext().getClassLoader(), handlerToUse);
+            this.registeredAuditingHandler = handlerToUse;
+        }
+    }
+
+    private <T> T detectBean(Class<T> type) {
+        try {
+            T[] beans = getBeanRegistry().getBeansOfType(type);
+            if (beans != null && beans.length == 1) {
+                return beans[0];
+            }
+        } catch (Exception e) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("Skipping {} auto-detection: {}", type.getSimpleName(), e.getMessage());
+            }
+        }
+        return null;
     }
 
     /**
