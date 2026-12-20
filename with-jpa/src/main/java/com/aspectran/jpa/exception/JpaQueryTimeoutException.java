@@ -23,7 +23,7 @@ import java.io.Serial;
 public class JpaQueryTimeoutException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 5228955491967957529L;
 
     public JpaQueryTimeoutException(String message) {
         super(message);

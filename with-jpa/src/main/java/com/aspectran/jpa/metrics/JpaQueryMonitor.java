@@ -16,6 +16,7 @@
 package com.aspectran.jpa.metrics;
 
 import com.aspectran.utils.ClassUtils;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +54,7 @@ public final class JpaQueryMonitor {
      * and SQL capture disabled.
      * @return the closable monitoring scope
      */
+    @NonNull
     public static Scope start() {
         return start(-1, false);
     }
@@ -64,6 +66,7 @@ public final class JpaQueryMonitor {
      * @param captureSql whether to retain the executed SQL strings in {@link JpaQueryStatistics}
      * @return the closable monitoring scope
      */
+    @NonNull
     public static Scope start(int warningThreshold, boolean captureSql) {
         Scope scope = new Scope(warningThreshold, captureSql);
         activeScopes.get().push(scope);

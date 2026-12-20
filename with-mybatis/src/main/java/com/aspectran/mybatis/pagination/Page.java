@@ -32,7 +32,7 @@ import java.util.function.LongSupplier;
 public class Page<T> extends Slice<T> {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -3663050537767857445L;
 
     private final long totalElements;
 
@@ -56,9 +56,10 @@ public class Page<T> extends Slice<T> {
      * @param totalSupplier lazy supplier for the total count query
      * @return a populated {@link Page}
      */
-    public static <T> @NonNull Page<T> of(@NonNull List<T> content,
-                                          @NonNull Pageable pageable,
-                                          @NonNull LongSupplier totalSupplier) {
+    public static <T> @NonNull Page<T> of(
+            @NonNull List<T> content,
+            @NonNull Pageable pageable,
+            @NonNull LongSupplier totalSupplier) {
         Assert.notNull(content, "content must not be null");
         Assert.notNull(pageable, "pageable must not be null");
         Assert.notNull(totalSupplier, "totalSupplier must not be null");

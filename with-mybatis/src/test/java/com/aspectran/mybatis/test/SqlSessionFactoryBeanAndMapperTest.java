@@ -17,15 +17,13 @@ package com.aspectran.mybatis.test;
 
 import com.aspectran.mybatis.DefaultSqlSessionAgent;
 import com.aspectran.mybatis.SqlSessionFactoryBean;
-import com.aspectran.mybatis.auditing.AuditorAware;
 import com.aspectran.mybatis.auditing.AuditingHandler;
+import com.aspectran.mybatis.auditing.AuditorAware;
 import com.aspectran.mybatis.auditing.DateTimeProvider;
 import com.aspectran.mybatis.mapper.MapperFactoryBean;
 import com.aspectran.mybatis.mapper.MapperScanner;
 import com.aspectran.mybatis.test.audited.AuditedRecord;
 import com.aspectran.mybatis.test.audited.AuditedRecordMapper;
-import com.aspectran.mybatis.tx.SqlSessionTransactionTemplate;
-import com.aspectran.mybatis.tx.TransactionDefinition;
 import com.aspectran.test.ActivityTester;
 import com.aspectran.test.AspectranTest;
 import com.zaxxer.hikari.HikariConfig;
@@ -44,7 +42,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @AspectranTest

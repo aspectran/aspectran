@@ -19,6 +19,7 @@ import com.aspectran.mybatis.SqlMapperAccess;
 import com.aspectran.mybatis.test.mapper.TestMapper;
 import com.aspectran.mybatis.test.mapper.TestSqlMapperProvider;
 import com.aspectran.mybatis.test.model.Member;
+import org.apache.ibatis.session.SqlSession;
 import org.jspecify.annotations.NonNull;
 
 import java.util.List;
@@ -27,6 +28,10 @@ public class TestDao extends SqlMapperAccess<TestMapper> implements TestMapper {
 
     public TestDao(TestSqlMapperProvider sqlMapperProvider) {
         super(sqlMapperProvider);
+    }
+
+    public TestDao(SqlSession sqlSession) {
+        super(sqlSession);
     }
 
     @Override

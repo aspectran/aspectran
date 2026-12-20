@@ -44,9 +44,10 @@ public final class QuerydslPagingSupport {
      * @param pageable the pagination parameters
      * @return a {@link Page} of results
      */
-    public static <T> @NonNull Page<T> fetchPage(@NonNull JPQLQuery<T> contentQuery,
-                                                 @NonNull JPQLQuery<Long> countQuery,
-                                                 @NonNull Pageable pageable) {
+    public static <T> @NonNull Page<T> fetchPage(
+            @NonNull JPQLQuery<T> contentQuery,
+            @NonNull JPQLQuery<Long> countQuery,
+            @NonNull Pageable pageable) {
         Assert.notNull(contentQuery, "contentQuery must not be null");
         Assert.notNull(countQuery, "countQuery must not be null");
         Assert.notNull(pageable, "pageable must not be null");
@@ -73,11 +74,12 @@ public final class QuerydslPagingSupport {
      * @param allowedSortProperties optional allowlist of sortable property names
      * @return a {@link Page} of results
      */
-    public static <T> @NonNull Page<T> fetchPage(@NonNull JPQLQuery<T> contentQuery,
-                                                 @NonNull JPQLQuery<Long> countQuery,
-                                                 @NonNull Pageable pageable,
-                                                 @NonNull EntityPath<?> root,
-                                                 String... allowedSortProperties) {
+    public static <T> @NonNull Page<T> fetchPage(
+            @NonNull JPQLQuery<T> contentQuery,
+            @NonNull JPQLQuery<Long> countQuery,
+            @NonNull Pageable pageable,
+            @NonNull EntityPath<?> root,
+            String... allowedSortProperties) {
         QuerydslSortSupport.applySort(contentQuery, root, pageable.getSort(), allowedSortProperties);
         return fetchPage(contentQuery, countQuery, pageable);
     }
@@ -91,10 +93,11 @@ public final class QuerydslPagingSupport {
      * @param sortMappings mapping from property names to Querydsl sort expressions
      * @return a {@link Page} of results
      */
-    public static <T> @NonNull Page<T> fetchPage(@NonNull JPQLQuery<T> contentQuery,
-                                                 @NonNull JPQLQuery<Long> countQuery,
-                                                 @NonNull Pageable pageable,
-                                                 @NonNull Map<String, ? extends ComparableExpressionBase<?>> sortMappings) {
+    public static <T> @NonNull Page<T> fetchPage(
+            @NonNull JPQLQuery<T> contentQuery,
+            @NonNull JPQLQuery<Long> countQuery,
+            @NonNull Pageable pageable,
+            @NonNull Map<String, ? extends ComparableExpressionBase<?>> sortMappings) {
         QuerydslSortSupport.applySort(contentQuery, pageable.getSort(), sortMappings);
         return fetchPage(contentQuery, countQuery, pageable);
     }

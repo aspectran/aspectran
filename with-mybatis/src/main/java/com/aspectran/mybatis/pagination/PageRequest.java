@@ -53,9 +53,8 @@ public final class PageRequest implements Pageable, Serializable {
         return new PageRequest(page, size, sort);
     }
 
-    public static @NonNull PageRequest of(int page, int size,
-                                          Sort.@NonNull Direction direction,
-                                          String @NonNull ... properties) {
+    public static @NonNull PageRequest of(
+            int page, int size, Sort.@NonNull Direction direction, String @NonNull ... properties) {
         return of(page, size, Sort.by(direction, properties));
     }
 
@@ -89,6 +88,7 @@ public final class PageRequest implements Pageable, Serializable {
     }
 
     @Override
+    @NonNull
     public PageRequest next() {
         return new PageRequest(pageNumber + 1, pageSize, sort);
     }

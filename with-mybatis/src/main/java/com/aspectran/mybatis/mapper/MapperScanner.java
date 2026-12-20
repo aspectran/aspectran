@@ -216,9 +216,10 @@ public class MapperScanner implements ActivityContextAware, InitializableBean {
      * @return set of matching mapper interfaces
      * @throws IOException if an I/O error occurs during classpath scanning
      */
-    public static @NonNull Set<Class<?>> scanMapperInterfaces(@NonNull ClassLoader classLoader,
-                                                              String @NonNull [] packages,
-                                                              @Nullable Class<? extends Annotation> markerAnnotation)
+    public static @NonNull Set<Class<?>> scanMapperInterfaces(
+            @NonNull ClassLoader classLoader,
+            String @NonNull [] packages,
+            @Nullable Class<? extends Annotation> markerAnnotation)
             throws IOException {
         Set<Class<?>> result = new LinkedHashSet<>();
         ClassScanner scanner = new ClassScanner(classLoader);

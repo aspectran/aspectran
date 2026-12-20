@@ -112,8 +112,9 @@ public final class TenantContext {
      * @return the resolver instance, or {@code null} if Hibernate is not present
      */
     @Nullable
-    public static Object createHibernateTenantIdentifierResolver(@Nullable String defaultTenant,
-                                                                 @Nullable ClassLoader classLoader) {
+    public static Object createHibernateTenantIdentifierResolver(
+            @Nullable String defaultTenant,
+            @Nullable ClassLoader classLoader) {
         return createHibernateTenantIdentifierResolver(TenantContext::getCurrentTenant, defaultTenant, classLoader);
     }
 
@@ -127,9 +128,10 @@ public final class TenantContext {
      * @return the resolver instance, or {@code null} if Hibernate is not present
      */
     @Nullable
-    public static Object createHibernateTenantIdentifierResolver(@NonNull Supplier<String> tenantSupplier,
-                                                                 @Nullable String defaultTenant,
-                                                                 @Nullable ClassLoader classLoader) {
+    public static Object createHibernateTenantIdentifierResolver(
+            @NonNull Supplier<String> tenantSupplier,
+            @Nullable String defaultTenant,
+            @Nullable ClassLoader classLoader) {
         Assert.notNull(tenantSupplier, "tenantSupplier must not be null");
         ClassLoader cl = (classLoader != null ? classLoader : TenantContext.class.getClassLoader());
         if (!ClassUtils.isPresent(HIBERNATE_TENANT_RESOLVER, cl)) {

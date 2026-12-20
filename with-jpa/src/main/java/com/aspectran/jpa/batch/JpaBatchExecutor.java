@@ -21,6 +21,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Method;
 import java.sql.Connection;
@@ -315,6 +316,7 @@ public class JpaBatchExecutor {
         }
     }
 
+    @Nullable
     private static Object unwrapHibernateSessionFactory(@NonNull EntityManagerFactory emf, ClassLoader cl) {
         try {
             Class<?> sfClass = ClassUtils.classForName(HIBERNATE_SESSION_FACTORY, false, cl);

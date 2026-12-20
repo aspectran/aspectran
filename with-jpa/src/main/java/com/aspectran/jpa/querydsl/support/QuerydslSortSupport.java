@@ -55,10 +55,11 @@ public final class QuerydslSortSupport {
      * @param allowedProperties optional allowlist of permitted sort property names
      * @return the query with {@code orderBy} clauses applied
      */
-    public static <T> JPQLQuery<T> applySort(@NonNull JPQLQuery<T> query,
-                                             @NonNull EntityPath<?> root,
-                                             @Nullable Sort sort,
-                                             String... allowedProperties) {
+    public static <T> JPQLQuery<T> applySort(
+            @NonNull JPQLQuery<T> query,
+            @NonNull EntityPath<?> root,
+            @Nullable Sort sort,
+            String... allowedProperties) {
         Set<String> allowlist = (allowedProperties != null && allowedProperties.length > 0 ?
                 new HashSet<>(Arrays.asList(allowedProperties)) : null);
         return applySort(query, root, sort, allowlist);
@@ -74,10 +75,11 @@ public final class QuerydslSortSupport {
      * @param allowedProperties optional collection of permitted sort property names
      * @return the query with {@code orderBy} clauses applied
      */
-    public static <T> JPQLQuery<T> applySort(@NonNull JPQLQuery<T> query,
-                                             @NonNull EntityPath<?> root,
-                                             @Nullable Sort sort,
-                                             @Nullable Collection<String> allowedProperties) {
+    public static <T> JPQLQuery<T> applySort(
+            @NonNull JPQLQuery<T> query,
+            @NonNull EntityPath<?> root,
+            @Nullable Sort sort,
+            @Nullable Collection<String> allowedProperties) {
         Assert.notNull(query, "query must not be null");
         Assert.notNull(root, "root must not be null");
         if (sort == null || sort.isUnsorted()) {
@@ -97,9 +99,10 @@ public final class QuerydslSortSupport {
      * @param propertyMappings mapping from allowed property names to Querydsl expressions
      * @return the query with {@code orderBy} clauses applied
      */
-    public static <T> JPQLQuery<T> applySort(@NonNull JPQLQuery<T> query,
-                                             @Nullable Sort sort,
-                                             @NonNull Map<String, ? extends ComparableExpressionBase<?>> propertyMappings) {
+    public static <T> JPQLQuery<T> applySort(
+            @NonNull JPQLQuery<T> query,
+            @Nullable Sort sort,
+            @NonNull Map<String, ? extends ComparableExpressionBase<?>> propertyMappings) {
         Assert.notNull(query, "query must not be null");
         Assert.notNull(propertyMappings, "propertyMappings must not be null");
         if (sort == null || sort.isUnsorted()) {
@@ -126,9 +129,10 @@ public final class QuerydslSortSupport {
      * @param allowedProperties optional allowlist of permitted sort property names
      * @return array of order specifiers
      */
-    public static OrderSpecifier<?> @NonNull [] toOrderSpecifiers(@NonNull EntityPath<?> root,
-                                                                 @NonNull Sort sort,
-                                                                 @Nullable Collection<String> allowedProperties) {
+    public static OrderSpecifier<?> @NonNull [] toOrderSpecifiers(
+            @NonNull EntityPath<?> root,
+            @NonNull Sort sort,
+            @Nullable Collection<String> allowedProperties) {
         Assert.notNull(root, "root must not be null");
         Assert.notNull(sort, "sort must not be null");
         if (sort.isUnsorted()) {

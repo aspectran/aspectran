@@ -40,6 +40,7 @@ import jakarta.persistence.SharedCacheMode;
 import jakarta.persistence.ValidationMode;
 import jakarta.persistence.spi.PersistenceProvider;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -735,6 +736,7 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
         }
     }
 
+    @Nullable
     private Object detectValidationFactory() {
         ClassLoader classLoader = getActivityContext().getClassLoader();
         if (!ClassUtils.isPresent(BEAN_VALIDATION_FACTORY_CLASS, classLoader)) {
@@ -879,6 +881,7 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
         }
     }
 
+    @Nullable
     private <T> T detectBean(Class<T> type) {
         try {
             T[] beans = getBeanRegistry().getBeansOfType(type);

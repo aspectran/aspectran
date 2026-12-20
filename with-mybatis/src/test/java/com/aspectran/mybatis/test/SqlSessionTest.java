@@ -16,15 +16,20 @@
 package com.aspectran.mybatis.test;
 
 import com.aspectran.core.activity.ActivityPerformException;
+import com.aspectran.mybatis.SqlMapperAccess;
 import com.aspectran.mybatis.test.dao.TestDao;
+import com.aspectran.mybatis.test.mapper.TestMapper;
 import com.aspectran.mybatis.test.model.Member;
 import com.aspectran.test.ActivityTester;
 import com.aspectran.test.AspectranTest;
+import org.apache.ibatis.session.SqlSession;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 @AspectranTest(
@@ -139,6 +144,42 @@ class SqlSessionTest {
         tester.perform(activity -> {
             TestDao singleDao = activity.getBean("singleDao");
             assertEquals(initialCount, singleDao.getMemberList().size());
+            return null;
+        });
+    }
+
+    @Test
+    void testDirectSqlSessionMapperAccess(@NonNull ActivityTester tester) throws ActivityPerformException {
+        SqlSession singleSqlSession = tester.getActivityContext().getBeanRegistry().getBean("singleSqlSession");
+
+        // Null guard checks
+        assertThrows(IllegalArgumentException.class, () -> new SqlMapperAccess<TestMapper>((SqlSession) null) {});
+        assertThrows(IllegalArgumentException.class, () -> new SqlMapperAccess<TestMapper>((SqlSession) null, TestMapper.class) {});
+
+        tester.perform(activity -> {
+            // 1. XML bean wired directly with SqlSession (no SqlMapperProvider bean)
+            TestDao directDao = activity.getBean("directSessionDao");
+            assertSame(singleSqlSession, directDao.session());
+
+            Member member = new Member();
+            member.setName("Direct Session User");
+            member.setEmail("direct@example.com");
+            assertEquals(1, directDao.insertMember(member));
+
+            Member found = directDao.getMember(member.getId());
+            assertNotNull(found);
+            assertEquals("Direct Session User", found.getName());
+
+            // Batch and reuse modes throw UnsupportedOperationException cleanly
+            assertThrows(UnsupportedOperationException.class, directDao::batchMapper);
+            assertThrows(UnsupportedOperationException.class, directDao::reuseMapper);
+
+            // 2. Explicit mapper class constructor with SqlSession directly
+            SqlMapperAccess<TestMapper> explicitAccess = new SqlMapperAccess<>(singleSqlSession, TestMapper.class) {};
+            Member foundExplicit = explicitAccess.mapper().getMember(member.getId());
+            assertNotNull(foundExplicit);
+            assertEquals("Direct Session User", foundExplicit.getName());
+
             return null;
         });
     }

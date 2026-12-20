@@ -169,7 +169,7 @@ public class MultiDataSourceSqlSessionAgent extends AbstractSqlSessionProvider i
         setInitialized(true);
     }
 
-    private SqlSessionFactory resolveFactoryForActivity(@Nullable Activity activity) {
+    private @NonNull SqlSessionFactory resolveFactoryForActivity(@Nullable Activity activity) {
         Object routingKey = (activity != null ? routingKeyResolver.resolveRoutingKey(activity) : null);
         return resolveTargetSqlSessionFactory(
                 routingKey, targetSqlSessionFactoryBeanIds,

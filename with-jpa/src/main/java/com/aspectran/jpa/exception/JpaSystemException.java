@@ -24,7 +24,7 @@ import java.io.Serial;
 public class JpaSystemException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -3313908064716622997L;
 
     public JpaSystemException(String message) {
         super(message);

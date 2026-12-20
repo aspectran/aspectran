@@ -277,6 +277,7 @@ public final class TransactionDefinition {
             return this;
         }
 
+        @NonNull
         public TransactionDefinition build() {
             return new TransactionDefinition(this);
         }

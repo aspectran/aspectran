@@ -24,7 +24,7 @@ import java.io.Serial;
 public class JpaDataIntegrityViolationException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -5082647141628526193L;
 
     public JpaDataIntegrityViolationException(String message) {
         super(message);

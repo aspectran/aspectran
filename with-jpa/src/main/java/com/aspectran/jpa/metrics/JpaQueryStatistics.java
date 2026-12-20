@@ -16,6 +16,7 @@
 package com.aspectran.jpa.metrics;
 
 import com.aspectran.utils.Assert;
+import com.aspectran.utils.ToStringBuilder;
 import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
@@ -163,12 +164,14 @@ public class JpaQueryStatistics {
 
     @Override
     public String toString() {
-        return "JpaQueryStatistics{total=" + getTotalCount() +
-                ", select=" + selectCount +
-                ", insert=" + insertCount +
-                ", update=" + updateCount +
-                ", delete=" + deleteCount +
-                ", other=" + otherCount + "}";
+        ToStringBuilder tsb = new ToStringBuilder();
+        tsb.append("total", getTotalCount());
+        tsb.append("select", selectCount);
+        tsb.append("insert", insertCount);
+        tsb.append("update", updateCount);
+        tsb.append("delete", deleteCount);
+        tsb.append("other", otherCount);
+        return tsb.toString();
     }
 
 }

@@ -382,6 +382,7 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
         }
     }
 
+    @NonNull
     private InputStream openResourceStream(@NonNull String location) throws IOException {
         if (location.startsWith(CLASSPATH_ALL_URL_PREFIX)) {
             return ResourceUtils.getResourceAsStream(location.substring(CLASSPATH_ALL_URL_PREFIX.length()), resolveClassLoader());

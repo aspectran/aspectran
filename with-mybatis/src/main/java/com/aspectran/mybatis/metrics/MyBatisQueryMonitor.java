@@ -16,6 +16,7 @@
 package com.aspectran.mybatis.metrics;
 
 import org.apache.ibatis.mapping.SqlCommandType;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +50,7 @@ public final class MyBatisQueryMonitor {
      * and SQL capture disabled.
      * @return the closable monitoring scope
      */
-    public static Scope start() {
+    public static @NonNull Scope start() {
         return start(-1, false, -1L);
     }
 
@@ -60,7 +61,7 @@ public final class MyBatisQueryMonitor {
      * @param captureSql whether to retain executed SQL strings and statement IDs in {@link MyBatisQueryStatistics}
      * @return the closable monitoring scope
      */
-    public static Scope start(int warningThreshold, boolean captureSql) {
+    public static @NonNull Scope start(int warningThreshold, boolean captureSql) {
         return start(warningThreshold, captureSql, -1L);
     }
 
@@ -73,7 +74,7 @@ public final class MyBatisQueryMonitor {
      *                                 milliseconds as slow queries
      * @return the closable monitoring scope
      */
-    public static Scope start(int warningThreshold, boolean captureSql, long slowQueryThresholdMillis) {
+    public static @NonNull Scope start(int warningThreshold, boolean captureSql, long slowQueryThresholdMillis) {
         Scope scope = new Scope(warningThreshold, captureSql, slowQueryThresholdMillis);
         activeScopes.get().push(scope);
         return scope;

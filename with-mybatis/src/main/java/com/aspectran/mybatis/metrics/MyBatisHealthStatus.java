@@ -15,6 +15,7 @@
  */
 package com.aspectran.mybatis.metrics;
 
+import com.aspectran.utils.ToStringBuilder;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -102,12 +103,15 @@ public class MyBatisHealthStatus {
 
     @Override
     public String toString() {
-        return "MyBatisHealthStatus{healthy=" + healthy +
-                ", environment='" + environmentId + '\'' +
-                ", latencyMillis=" + latencyMillis +
-                (errorMessage != null ? ", error='" + errorMessage + '\'' : "") +
-                (!details.isEmpty() ? ", details=" + details : "") +
-                '}';
+        ToStringBuilder tsb = new ToStringBuilder();
+        tsb.appendForce("healthy", healthy);
+        tsb.append("environment", environmentId);
+        tsb.append("latencyMillis", latencyMillis);
+        tsb.append("error", errorMessage);
+        if (!details.isEmpty()) {
+            tsb.append("details", details);
+        }
+        return tsb.toString();
     }
 
 }

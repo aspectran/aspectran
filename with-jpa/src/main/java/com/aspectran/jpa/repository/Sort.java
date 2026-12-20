@@ -231,6 +231,7 @@ public final class Sort implements Iterable<Sort.Order>, Serializable {
             return ignoreCase;
         }
 
+        @NonNull
         public Order ignoreCase() {
             return new Order(direction, property, true);
         }

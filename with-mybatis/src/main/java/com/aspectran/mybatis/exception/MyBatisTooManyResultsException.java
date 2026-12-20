@@ -24,7 +24,7 @@ import java.io.Serial;
 public class MyBatisTooManyResultsException extends MyBatisDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -6976570682845547201L;
 
     public MyBatisTooManyResultsException(String msg, Throwable cause) {
         super(msg, cause);

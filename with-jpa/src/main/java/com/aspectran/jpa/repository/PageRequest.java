@@ -119,6 +119,7 @@ public final class PageRequest implements Pageable, Serializable {
     }
 
     @Override
+    @NonNull
     public PageRequest next() {
         return new PageRequest(pageNumber + 1, pageSize, sort);
     }
@@ -129,6 +130,7 @@ public final class PageRequest implements Pageable, Serializable {
     }
 
     @Override
+    @NonNull
     public PageRequest first() {
         return new PageRequest(0, pageSize, sort);
     }

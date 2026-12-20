@@ -15,6 +15,7 @@
  */
 package com.aspectran.jpa.metrics;
 
+import com.aspectran.utils.ToStringBuilder;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
@@ -95,11 +96,15 @@ public final class JpaHealthStatus {
 
     @Override
     public String toString() {
-        return "JpaHealthStatus{up=" + up +
-                ", unit=" + persistenceUnitName +
-                ", latencyMillis=" + latencyMillis +
-                (errorMessage != null ? ", error='" + errorMessage + "'" : "") +
-                ", details=" + details + "}";
+        ToStringBuilder tsb = new ToStringBuilder();
+        tsb.appendForce("up", up);
+        tsb.append("unit", persistenceUnitName);
+        tsb.append("latencyMillis", latencyMillis);
+        tsb.append("error", errorMessage);
+        if (!details.isEmpty()) {
+            tsb.append("details", details);
+        }
+        return tsb.toString();
     }
 
 }

@@ -23,7 +23,7 @@ import java.io.Serial;
 public class JpaNonUniqueResultException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -369499808511550639L;
 
     public JpaNonUniqueResultException(String message) {
         super(message);

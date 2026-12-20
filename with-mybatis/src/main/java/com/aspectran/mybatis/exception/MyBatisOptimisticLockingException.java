@@ -23,7 +23,7 @@ import java.io.Serial;
 public class MyBatisOptimisticLockingException extends MyBatisDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 1898525613838714483L;
 
     public MyBatisOptimisticLockingException(String msg, Throwable cause) {
         super(msg, cause);

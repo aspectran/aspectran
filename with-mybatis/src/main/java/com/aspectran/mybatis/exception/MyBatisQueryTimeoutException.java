@@ -23,7 +23,7 @@ import java.io.Serial;
 public class MyBatisQueryTimeoutException extends MyBatisDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -2339404725506154080L;
 
     public MyBatisQueryTimeoutException(String msg, Throwable cause) {
         super(msg, cause);

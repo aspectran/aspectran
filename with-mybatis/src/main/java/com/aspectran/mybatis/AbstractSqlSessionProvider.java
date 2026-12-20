@@ -327,10 +327,11 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @return an available {@link SqlSessionFactory}
      */
     @NonNull
-    protected SqlSessionFactory resolveReplicaSqlSessionFactory(@Nullable String primaryFactoryBeanId,
-                                                                String @NonNull [] replicaBeanIds,
-                                                                @NonNull AtomicInteger counter,
-                                                                boolean fallbackToPrimary) {
+    protected SqlSessionFactory resolveReplicaSqlSessionFactory(
+            @Nullable String primaryFactoryBeanId,
+            String @NonNull [] replicaBeanIds,
+            @NonNull AtomicInteger counter,
+            boolean fallbackToPrimary) {
         int startIndex = Math.floorMod(counter.getAndIncrement(), replicaBeanIds.length);
         for (int i = 0; i < replicaBeanIds.length; i++) {
             int idx = (startIndex + i) % replicaBeanIds.length;
@@ -436,10 +437,11 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @return the resolved {@link SqlSessionFactory}
      */
     @NonNull
-    protected SqlSessionFactory resolveTargetSqlSessionFactory(@Nullable Object routingKey,
-                                                               @NonNull Map<Object, String> targetBeanIds,
-                                                               @Nullable String defaultBeanId,
-                                                               boolean lenientFallback) {
+    protected SqlSessionFactory resolveTargetSqlSessionFactory(
+            @Nullable Object routingKey,
+            @NonNull Map<Object, String> targetBeanIds,
+            @Nullable String defaultBeanId,
+            boolean lenientFallback) {
         String beanId = (routingKey != null ? targetBeanIds.get(routingKey) : null);
         if (beanId == null && routingKey != null) {
             beanId = targetBeanIds.get(routingKey.toString());
@@ -498,9 +500,10 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @return the resolved {@link SqlSessionAdvice}
      */
     @NonNull
-    protected SqlSessionAdvice resolveRoutingSqlSessionAdvice(@NonNull String primaryAspectId,
-                                                              @NonNull String replicaAspectId,
-                                                              boolean primaryPreferred) {
+    protected SqlSessionAdvice resolveRoutingSqlSessionAdvice(
+            @NonNull String primaryAspectId,
+            @NonNull String replicaAspectId,
+            boolean primaryPreferred) {
         Activity currentActivity = getAvailableActivity();
         checkTransactional(currentActivity);
 
@@ -549,11 +552,12 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @param includePatterns method name patterns to include, or {@code null}
      * @param excludePatterns method name patterns to exclude, or {@code null}
      */
-    protected void registerSqlSessionAdvice(@NonNull String txAspectId,
-                                            String factoryBeanId,
-                                            boolean readOnly,
-                                            String[] includePatterns,
-                                            String[] excludePatterns) {
+    protected void registerSqlSessionAdvice(
+            @NonNull String txAspectId,
+            String factoryBeanId,
+            boolean readOnly,
+            String[] includePatterns,
+            String[] excludePatterns) {
         if (!getAspectRuleRegistry().contains(txAspectId)) {
             SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
             register.setSqlSessionFactoryBeanId(factoryBeanId);
@@ -570,11 +574,12 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      * @param includePatterns method name patterns to include, or {@code null}
      * @param excludePatterns method name patterns to exclude, or {@code null}
      */
-    protected void registerSqlSessionAdvice(@NonNull String txAspectId,
-                                            @NonNull Function<Activity, SqlSessionFactory> factoryResolver,
-                                            boolean readOnly,
-                                            String[] includePatterns,
-                                            String[] excludePatterns) {
+    protected void registerSqlSessionAdvice(
+            @NonNull String txAspectId,
+            @NonNull Function<Activity, SqlSessionFactory> factoryResolver,
+            boolean readOnly,
+            String[] includePatterns,
+            String[] excludePatterns) {
         if (!getAspectRuleRegistry().contains(txAspectId)) {
             SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
             register.setSqlSessionFactoryResolver(factoryResolver);
@@ -582,10 +587,11 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
         }
     }
 
-    private SqlSessionAdviceRegister createRegister(String txAspectId,
-                                                    boolean readOnly,
-                                                    String[] includePatterns,
-                                                    String[] excludePatterns) {
+    private @NonNull SqlSessionAdviceRegister createRegister(
+            String txAspectId,
+            boolean readOnly,
+            String[] includePatterns,
+            String[] excludePatterns) {
         SqlSessionAdviceRegister register = new SqlSessionAdviceRegister(getActivityContext());
         register.setTxAspectId(txAspectId);
         register.setTargetBeanId(targetBeanId);

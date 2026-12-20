@@ -178,7 +178,7 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
         boolean effectiveReadOnly = definition.isReadOnly() ||
                 (outerContext != null && outerContext.isReadOnly());
         DefaultTransactionStatus status =
-                new DefaultTransactionStatus(currentActivity, false, effectiveReadOnly, outerContext);
+                new DefaultTransactionStatus(currentActivity, false, effectiveReadOnly);
 
         int pushedHintCount = 0;
         if (definition.isReadOnly() && (outerContext == null || !outerContext.isReadOnly())) {
@@ -205,8 +205,8 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
 
     @Nullable
     private <T> T executeInNewActivity(@NonNull TransactionDefinition definition,
-                                         boolean transactional,
-                                         @NonNull TransactionCallback<T> action) {
+                                       boolean transactional,
+                                       @NonNull TransactionCallback<T> action) {
         InstantActivity instantActivity = new InstantActivity(getActivityContext());
         boolean effectiveReadOnly = (!transactional || definition.isReadOnly());
         TransactionContext txContext = new TransactionContext(
@@ -218,7 +218,7 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
         try {
             result = instantActivity.perform(() -> {
                 DefaultTransactionStatus status =
-                        new DefaultTransactionStatus(instantActivity, transactional, effectiveReadOnly, txContext);
+                        new DefaultTransactionStatus(instantActivity, transactional, effectiveReadOnly);
                 int pushedHintCount = 0;
                 if (effectiveReadOnly) {
                     pushedHintCount = instantActivity.pushHint(READ_ONLY_HINT);
@@ -259,7 +259,8 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
         return result;
     }
 
-    private @NonNull Throwable translateIfPossible(@NonNull Throwable ex) {
+    @NonNull
+    private Throwable translateIfPossible(@NonNull Throwable ex) {
         if (exceptionTranslator != null && ex instanceof RuntimeException re) {
             JpaDataAccessException translated = exceptionTranslator.translateExceptionIfPossible(re);
             if (translated != null) {
@@ -269,6 +270,7 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
         return ex;
     }
 
+    @NonNull
     private static Throwable unwrapPerformException(@NonNull ActivityPerformException e) {
         Throwable cause = e.getCause();
         while (cause != null && (cause instanceof UndeclaredThrowableException ||
@@ -288,7 +290,8 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
         throw new UndeclaredThrowableException(ex);
     }
 
-    private static @NonNull HintParameters createReadOnlyHint() {
+    @NonNull
+    private static HintParameters createReadOnlyHint() {
         try {
             return new HintParameters("transactional", "readOnly: true", true);
         } catch (Exception e) {
@@ -304,19 +307,14 @@ public class JpaTransactionTemplate extends InstantActivitySupport {
 
         private final boolean readOnly;
 
-        @Nullable
-        private final TransactionContext transactionContext;
-
         private boolean rollbackOnly;
 
         DefaultTransactionStatus(@NonNull Activity activity,
                                  boolean newTransaction,
-                                 boolean readOnly,
-                                 @Nullable TransactionContext transactionContext) {
+                                 boolean readOnly) {
             this.activity = activity;
             this.newTransaction = newTransaction;
             this.readOnly = readOnly;
-            this.transactionContext = transactionContext;
         }
 
         @Override

@@ -24,7 +24,7 @@ import java.io.Serial;
 public class JpaPessimisticLockingException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 1317999725322901831L;
 
     public JpaPessimisticLockingException(String message) {
         super(message);

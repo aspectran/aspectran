@@ -23,7 +23,7 @@ import java.io.Serial;
 public class JpaEntityNotFoundException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -1144131375235656429L;
 
     public JpaEntityNotFoundException(String message) {
         super(message);

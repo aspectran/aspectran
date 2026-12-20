@@ -24,7 +24,7 @@ import java.io.Serial;
 public class MyBatisSystemException extends MyBatisDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 7672299879998877607L;
 
     public MyBatisSystemException(String msg, Throwable cause) {
         super(msg, cause);

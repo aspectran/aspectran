@@ -33,14 +33,14 @@ import java.util.Objects;
 public final class Sort implements Iterable<Sort.Order>, Serializable {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -1817880394881440810L;
 
     private static final Sort UNSORTED = new Sort(Collections.emptyList());
 
     private final List<Order> orders;
 
     private Sort(@NonNull List<Order> orders) {
-        this.orders = Collections.unmodifiableList(new ArrayList<>(orders));
+        this.orders = List.copyOf(orders);
     }
 
     /**
@@ -193,7 +193,7 @@ public final class Sort implements Iterable<Sort.Order>, Serializable {
     public static final class Order implements Serializable {
 
         @Serial
-        private static final long serialVersionUID = 1L;
+        private static final long serialVersionUID = 3680064138438571727L;
 
         private final Direction direction;
 
@@ -234,6 +234,7 @@ public final class Sort implements Iterable<Sort.Order>, Serializable {
             return nullHandling;
         }
 
+        @NonNull
         public Order with(@NonNull NullHandling nullHandling) {
             return new Order(direction, property, nullHandling);
         }

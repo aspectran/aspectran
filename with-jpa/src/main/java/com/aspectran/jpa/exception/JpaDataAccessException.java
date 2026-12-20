@@ -23,7 +23,7 @@ import java.io.Serial;
 public abstract class JpaDataAccessException extends RuntimeException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -5983838190969571362L;
 
     /**
      * Constructs a new {@code JpaDataAccessException} with the specified detail message.

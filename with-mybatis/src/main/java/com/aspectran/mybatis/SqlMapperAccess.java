@@ -15,18 +15,21 @@
  */
 package com.aspectran.mybatis;
 
+import com.aspectran.utils.Assert;
 import org.apache.ibatis.session.SqlSession;
+import org.jspecify.annotations.NonNull;
 
 import java.lang.reflect.ParameterizedType;
 
 /**
  * Convenience base class that provides easy access to MyBatis mapper proxies
  * with different {@link org.apache.ibatis.session.ExecutorType} strategies.
- * <p>
- * Subclasses can expose typed accessors that call {@link #mapper()},
- * {@link #batchMapper()}, or {@link #reuseMapper()} to obtain the mapper
- * with the corresponding executor behavior from a {@link SqlMapperProvider}.
- * </p>
+ *
+ * <p>Subclasses can either inject a {@link SqlMapperProvider} for multi-executor
+ * access ({@link #mapper()}, {@link #batchMapper()}, {@link #reuseMapper()}) or
+ * pass a {@link SqlSession} directly when a single executor strategy (typically
+ * {@code SIMPLE}) is sufficient, eliminating the need for a separate
+ * {@code SqlMapperProvider} bean.</p>
  *
  * @param <T> the type of the mapper interface
  */
@@ -37,27 +40,59 @@ public abstract class SqlMapperAccess<T> {
     private final Class<T> mapperType;
 
     /**
-     * Instantiates a new SqlMapperAccess.
+     * Instantiates a new {@code SqlMapperAccess} using the given {@link SqlMapperProvider}.
      * <p>This constructor automatically resolves the mapper interface type from the generic
      * type parameter. If the generic type information is missing or the inheritance
-     * structure is too complex for automatic resolution, please use the constructor
+     * structure is too complex for automatic resolution, please use
      * {@link #SqlMapperAccess(SqlMapperProvider, Class)} to specify the mapper type explicitly.</p>
      * @param mapperProvider the provider for MyBatis mappers
      */
-    @SuppressWarnings("unchecked")
-    public SqlMapperAccess(SqlMapperProvider mapperProvider) {
-        this.mapperType = (Class<T>)((ParameterizedType)getClass().getGenericSuperclass()).getActualTypeArguments()[0];
+    public SqlMapperAccess(@NonNull SqlMapperProvider mapperProvider) {
+        Assert.notNull(mapperProvider, "mapperProvider must not be null");
         this.mapperProvider = mapperProvider;
+        this.mapperType = resolveMapperType();
     }
 
     /**
-     * Instantiates a new SqlMapperAccess.
+     * Instantiates a new {@code SqlMapperAccess} using the given {@link SqlMapperProvider}
+     * and explicit mapper interface class.
      * @param mapperProvider the provider for MyBatis mappers
      * @param mapperType the specific mapper interface to be accessed
      */
-    public SqlMapperAccess(SqlMapperProvider mapperProvider, Class<T> mapperType) {
+    public SqlMapperAccess(@NonNull SqlMapperProvider mapperProvider, @NonNull Class<T> mapperType) {
+        Assert.notNull(mapperProvider, "mapperProvider must not be null");
+        Assert.notNull(mapperType, "mapperType must not be null");
         this.mapperProvider = mapperProvider;
         this.mapperType = mapperType;
+    }
+
+    /**
+     * Instantiates a new {@code SqlMapperAccess} backed directly by a single {@link SqlSession}
+     * (typically a {@code SIMPLE} executor session agent such as {@link DefaultSqlSessionAgent},
+     * {@link com.aspectran.mybatis.routing.RoutingSqlSessionAgent}, or
+     * {@link com.aspectran.mybatis.routing.MultiDataSourceSqlSessionAgent}).
+     * <p>This constructor automatically resolves the mapper interface type from the generic
+     * type parameter. If automatic resolution is not possible, use
+     * {@link #SqlMapperAccess(SqlSession, Class)} instead.</p>
+     * @param sqlSession the {@link SqlSession} used to execute mapper operations
+     */
+    public SqlMapperAccess(@NonNull SqlSession sqlSession) {
+        this(new MultiExecutorSqlMapperProvider(sqlSession));
+    }
+
+    /**
+     * Instantiates a new {@code SqlMapperAccess} backed directly by a single {@link SqlSession}
+     * and explicit mapper interface class.
+     * @param sqlSession the {@link SqlSession} used to execute mapper operations
+     * @param mapperType the specific mapper interface to be accessed
+     */
+    public SqlMapperAccess(@NonNull SqlSession sqlSession, @NonNull Class<T> mapperType) {
+        this(new MultiExecutorSqlMapperProvider(sqlSession), mapperType);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Class<T> resolveMapperType() {
+        return (Class<T>) ((ParameterizedType) getClass().getGenericSuperclass()).getActualTypeArguments()[0];
     }
 
     /**

@@ -16,7 +16,6 @@
 package com.aspectran.mybatis.exception;
 
 import com.aspectran.utils.Assert;
-import org.apache.ibatis.binding.BindingException;
 import org.apache.ibatis.exceptions.PersistenceException;
 import org.apache.ibatis.exceptions.TooManyResultsException;
 import org.jspecify.annotations.NonNull;
@@ -57,8 +56,7 @@ public class DefaultMyBatisExceptionTranslator implements MyBatisExceptionTransl
         }
 
         // 2. Fallback for generic MyBatis PersistenceException or BindingException
-        if (ex instanceof PersistenceException || ex instanceof BindingException ||
-                hasCauseOfType(ex, PersistenceException.class)) {
+        if (ex instanceof PersistenceException || hasCauseOfType(ex, PersistenceException.class)) {
             return new MyBatisSystemException(ex.getMessage(), ex);
         }
 

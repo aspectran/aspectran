@@ -15,6 +15,7 @@
  */
 package com.aspectran.mybatis.test;
 
+import com.aspectran.mybatis.SqlSessionFactoryBean;
 import com.aspectran.mybatis.exception.DefaultMyBatisExceptionTranslator;
 import com.aspectran.mybatis.exception.MyBatisDataAccessException;
 import com.aspectran.mybatis.exception.MyBatisDataIntegrityViolationException;
@@ -32,7 +33,6 @@ import org.apache.ibatis.exceptions.PersistenceException;
 import org.apache.ibatis.exceptions.TooManyResultsException;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
-import com.aspectran.mybatis.SqlSessionFactoryBean;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 

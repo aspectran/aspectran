@@ -21,7 +21,6 @@ import org.jspecify.annotations.NonNull;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
@@ -36,7 +35,7 @@ import java.util.function.Function;
 public class Slice<T> implements Iterable<T>, Serializable {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 7656875967109801194L;
 
     private final List<T> content;
 
@@ -53,7 +52,7 @@ public class Slice<T> implements Iterable<T>, Serializable {
     public Slice(@NonNull List<T> content, @NonNull Pageable pageable, boolean hasNext) {
         Assert.notNull(content, "content must not be null");
         Assert.notNull(pageable, "pageable must not be null");
-        this.content = Collections.unmodifiableList(new ArrayList<>(content));
+        this.content = List.copyOf(content);
         this.pageable = pageable;
         this.hasNext = hasNext;
     }

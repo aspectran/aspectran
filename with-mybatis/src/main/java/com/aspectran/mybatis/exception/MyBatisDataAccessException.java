@@ -24,7 +24,7 @@ import java.io.Serial;
 public abstract class MyBatisDataAccessException extends RuntimeException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 5576030134969311282L;
 
     protected MyBatisDataAccessException(String msg) {
         super(msg);

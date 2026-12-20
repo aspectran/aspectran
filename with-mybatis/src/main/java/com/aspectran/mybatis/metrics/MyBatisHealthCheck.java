@@ -141,16 +141,15 @@ public final class MyBatisHealthCheck {
         try {
             Method isClosedMethod = dataSource.getClass().getMethod("isClosed");
             return Boolean.TRUE.equals(isClosedMethod.invoke(dataSource));
-        } catch (NoSuchMethodException ignored) {
-            return false;
         } catch (Exception ignored) {
             return false;
         }
     }
 
     @NonNull
-    private static Map<String, Object> extractConfigurationDetails(@Nullable Configuration cfg,
-                                                                 @Nullable Environment env) {
+    private static Map<String, Object> extractConfigurationDetails(
+            @Nullable Configuration cfg,
+            @Nullable Environment env) {
         if (cfg == null) {
             return Collections.emptyMap();
         }

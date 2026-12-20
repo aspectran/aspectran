@@ -23,7 +23,7 @@ import java.io.Serial;
 public class JpaOptimisticLockingException extends JpaDataAccessException {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 2774383171822375461L;
 
     public JpaOptimisticLockingException(String message) {
         super(message);

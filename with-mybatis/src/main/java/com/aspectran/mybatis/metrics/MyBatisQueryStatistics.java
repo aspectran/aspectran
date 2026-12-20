@@ -16,6 +16,7 @@
 package com.aspectran.mybatis.metrics;
 
 import com.aspectran.utils.Assert;
+import com.aspectran.utils.ToStringBuilder;
 import org.apache.ibatis.mapping.SqlCommandType;
 import org.jspecify.annotations.Nullable;
 
@@ -256,14 +257,16 @@ public class MyBatisQueryStatistics {
 
     @Override
     public String toString() {
-        return "MyBatisQueryStatistics{total=" + getTotalCount() +
-                ", select=" + selectCount +
-                ", insert=" + insertCount +
-                ", update=" + updateCount +
-                ", delete=" + deleteCount +
-                ", other=" + otherCount +
-                ", slow=" + slowQueryCount +
-                ", totalElapsedMs=" + getTotalElapsedMillis() + "}";
+        ToStringBuilder tsb = new ToStringBuilder();
+        tsb.append("total", getTotalCount());
+        tsb.append("select", selectCount);
+        tsb.append("insert", insertCount);
+        tsb.append("update", updateCount);
+        tsb.append("delete", deleteCount);
+        tsb.append("other", otherCount);
+        tsb.append("slow", slowQueryCount);
+        tsb.append("totalElapsedMs", getTotalElapsedMillis());
+        return tsb.toString();
     }
 
 }

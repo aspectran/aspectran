@@ -211,7 +211,6 @@ public class AuditingHandler {
         return true;
     }
 
-    @Nullable
     private static Object convertTemporalValue(@NonNull TemporalAccessor now, @NonNull Class<?> targetType) {
         if (targetType.isInstance(now)) {
             return now;

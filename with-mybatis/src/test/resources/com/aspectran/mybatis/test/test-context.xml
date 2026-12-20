@@ -18,6 +18,11 @@
         <argument>#{singleSqlMapperProvider}</argument>
     </bean>
 
+    <!-- Test DAO backed directly by SqlSession without a SqlMapperProvider bean -->
+    <bean id="directSessionDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{singleSqlSession}</argument>
+    </bean>
+
     <!-- Read-Only session: single transaction -->
     <bean id="readOnlySqlSession" class="com.aspectran.mybatis.DefaultSqlSessionAgent">
         <argument>readOnlyTxAspect</argument>

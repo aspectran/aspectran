@@ -122,7 +122,7 @@ public class MapperFactoryBean<T> implements InitializableFactoryBean<T> {
      * @return the thread-safe mapper proxy
      */
     public static <T> T getMapper(@NonNull SqlSessionProvider sqlSessionProvider,
-                                    @NonNull Class<T> mapperInterface) {
+                                  @NonNull Class<T> mapperInterface) {
         return getMapper(sqlSessionProvider, mapperInterface, true);
     }
 
@@ -136,8 +136,8 @@ public class MapperFactoryBean<T> implements InitializableFactoryBean<T> {
      * @return the thread-safe mapper proxy
      */
     public static <T> T getMapper(@NonNull SqlSessionProvider sqlSessionProvider,
-                                    @NonNull Class<T> mapperInterface,
-                                    boolean addToConfig) {
+                                  @NonNull Class<T> mapperInterface,
+                                  boolean addToConfig) {
         Assert.notNull(sqlSessionProvider, "sqlSessionProvider must not be null");
         Assert.notNull(mapperInterface, "mapperInterface must not be null");
         Assert.isTrue(mapperInterface.isInterface(), "mapperInterface must be an interface");

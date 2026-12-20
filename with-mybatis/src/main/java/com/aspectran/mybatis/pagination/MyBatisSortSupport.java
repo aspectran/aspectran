@@ -83,8 +83,9 @@ public final class MyBatisSortSupport {
      * @throws IllegalArgumentException if any requested property is unmapped or maps to an unsafe identifier
      */
     @Nullable
-    public static String toOrderByClause(@Nullable Sort sort,
-                                         @NonNull Map<String, String> columnMappings) {
+    public static String toOrderByClause(
+            @Nullable Sort sort,
+            @NonNull Map<String, String> columnMappings) {
         Assert.notNull(columnMappings, "columnMappings must not be null");
         if (sort == null || sort.isUnsorted()) {
             return null;
@@ -123,9 +124,10 @@ public final class MyBatisSortSupport {
         return column;
     }
 
-    private static void appendOrderClause(@NonNull StringBuilder sb,
-                                          @NonNull String column,
-                                          Sort.@NonNull Order order) {
+    private static void appendOrderClause(
+            @NonNull StringBuilder sb,
+            @NonNull String column,
+            Sort.@NonNull Order order) {
         if (!sb.isEmpty()) {
             sb.append(", ");
         }

@@ -57,9 +57,10 @@ public final class MyBatisPageSupport {
      * @param totalSupplier lazy supplier executing the count query when required
      * @return a populated {@link Page}
      */
-    public static <T> @NonNull Page<T> fetchPage(@NonNull Pageable pageable,
-                                                 @NonNull Function<Pageable, List<T>> contentFetcher,
-                                                 @NonNull LongSupplier totalSupplier) {
+    public static <T> @NonNull Page<T> fetchPage(
+            @NonNull Pageable pageable,
+            @NonNull Function<Pageable, List<T>> contentFetcher,
+            @NonNull LongSupplier totalSupplier) {
         Assert.notNull(pageable, "pageable must not be null");
         Assert.notNull(contentFetcher, "contentFetcher must not be null");
         Assert.notNull(totalSupplier, "totalSupplier must not be null");
@@ -88,9 +89,10 @@ public final class MyBatisPageSupport {
      * @param pageable the pagination request
      * @param allowedSortColumns optional permitted sort columns
      */
-    public static void applyPaginationParameters(@NonNull Map<String, Object> params,
-                                                 @NonNull Pageable pageable,
-                                                 String... allowedSortColumns) {
+    public static void applyPaginationParameters(
+            @NonNull Map<String, Object> params,
+            @NonNull Pageable pageable,
+            String... allowedSortColumns) {
         Assert.notNull(params, "params must not be null");
         Assert.notNull(pageable, "pageable must not be null");
         applyBounds(params, pageable);
@@ -107,9 +109,10 @@ public final class MyBatisPageSupport {
      * @param pageable the pagination request
      * @param sortColumnMappings mapping from property names to SQL column identifiers
      */
-    public static void applyPaginationParameters(@NonNull Map<String, Object> params,
-                                                 @NonNull Pageable pageable,
-                                                 @NonNull Map<String, String> sortColumnMappings) {
+    public static void applyPaginationParameters(
+            @NonNull Map<String, Object> params,
+            @NonNull Pageable pageable,
+            @NonNull Map<String, String> sortColumnMappings) {
         Assert.notNull(params, "params must not be null");
         Assert.notNull(pageable, "pageable must not be null");
         applyBounds(params, pageable);
