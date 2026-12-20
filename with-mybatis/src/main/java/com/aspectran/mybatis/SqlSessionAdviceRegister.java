@@ -30,6 +30,7 @@ import com.aspectran.core.context.rule.PointcutRule;
 import com.aspectran.core.context.rule.type.JoinpointTargetType;
 import com.aspectran.core.context.rule.type.PointcutType;
 import com.aspectran.mybatis.routing.RoutingSqlSessionAgent;
+import com.aspectran.mybatis.tx.TransactionContext;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ToStringBuilder;
 import org.apache.ibatis.session.ExecutorType;
@@ -300,6 +301,7 @@ public class SqlSessionAdviceRegister {
                 if (timeoutSeconds > 0) {
                     sqlSessionAdvice.setTimeoutSeconds(timeoutSeconds);
                 }
+                TransactionContext.onAdviceCreated(activity, sqlSessionAdvice);
                 return sqlSessionAdvice;
             }
 
