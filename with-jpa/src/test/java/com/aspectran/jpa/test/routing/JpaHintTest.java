@@ -21,12 +21,15 @@ import com.aspectran.core.component.bean.annotation.Bean;
 import com.aspectran.core.component.bean.annotation.Component;
 import com.aspectran.core.component.bean.annotation.Hint;
 import com.aspectran.core.component.bean.annotation.Qualifier;
+import com.aspectran.jpa.EntityManagerAdvice;
+import com.aspectran.jpa.EntityManagerProvider;
 import com.aspectran.jpa.querydsl.EntityQuery;
 import com.aspectran.jpa.test.common.model.QVet;
 import com.aspectran.jpa.test.common.model.Vet;
 import com.aspectran.test.ActivityTester;
 import com.aspectran.test.AspectranTest;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +37,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @AspectranTest(
         rules = "com/aspectran/jpa/test/routing/routing-test-context.xml",
@@ -66,6 +72,60 @@ class JpaHintTest {
         });
     }
 
+    @Test
+    void testCreateQueryRoutedToReplicaUnderReadOnlyHint(@NonNull ActivityTester tester) throws ActivityPerformException {
+        EntityManagerFactory primaryEmf = tester.getActivityContext().getBeanRegistry().getBean("entityManagerFactory");
+        EntityManagerFactory replicaEmf = tester.getActivityContext().getBeanRegistry().getBean("readOnlyEntityManagerFactory");
+
+        // 1. With @Hint(readOnly: true), createQuery() must route to the replica EMF
+        tester.perform(activity -> {
+            TestHintService hintService = activity.getBean(TestHintService.class);
+            EntityManagerProvider provider = activity.getBean("intelligentRoutingEntityManager");
+
+            List<Vet> vets = hintService.getVetsByCreateQuery();
+            assertFalse(vets.isEmpty());
+
+            EntityManagerAdvice advice = provider.getEntityManagerAdvice();
+            assertTrue(advice.isReadOnly());
+            assertSame(replicaEmf, advice.getEntityManagerFactory());
+            return null;
+        });
+
+        // 2. Without @Hint(readOnly: true), createQuery() must route to the primary EMF
+        tester.perform(activity -> {
+            TestHintService hintService = activity.getBean(TestHintService.class);
+            EntityManagerProvider provider = activity.getBean("intelligentRoutingEntityManager");
+
+            List<Vet> vets = hintService.getVetsByCreateQueryWithoutHint();
+            assertFalse(vets.isEmpty());
+
+            EntityManagerAdvice advice = provider.getEntityManagerAdvice();
+            assertFalse(advice.isReadOnly());
+            assertSame(primaryEmf, advice.getEntityManagerFactory());
+            return null;
+        });
+
+        // 3. When primary is already open, @Hint(readOnly: true) query reuses primary so uncommitted writes are visible
+        tester.perform(activity -> {
+            TestHintService hintService = activity.getBean(TestHintService.class);
+            EntityManager entityManager = activity.getBean("intelligentRoutingEntityManager");
+            EntityManagerProvider provider = activity.getBean("intelligentRoutingEntityManager");
+
+            Vet vet = new Vet();
+            vet.setFirstName("Uncommitted");
+            vet.setLastName("Primary");
+            entityManager.persist(vet);
+            assertNotNull(vet.getId());
+
+            List<Vet> vets = hintService.getVetsByCreateQuery();
+            assertTrue(vets.stream().anyMatch(v -> vet.getId().equals(v.getId())));
+            assertSame(primaryEmf, provider.getEntityManagerAdvice().getEntityManagerFactory());
+
+            provider.getEntityManagerAdvice().setRollbackOnly();
+            return null;
+        });
+    }
+
     @Component
     @Bean
     public static class TestHintService {
@@ -84,6 +144,15 @@ class JpaHintTest {
         @Hint(type = "transactional", value = "readOnly: true")
         public List<Vet> getVets() {
             return entityQuery.selectFrom(QVet.vet).fetch();
+        }
+
+        @Hint(type = "transactional", value = "readOnly: true")
+        public List<Vet> getVetsByCreateQuery() {
+            return entityManager.createQuery("from Vet", Vet.class).getResultList();
+        }
+
+        public List<Vet> getVetsByCreateQueryWithoutHint() {
+            return entityManager.createQuery("from Vet", Vet.class).getResultList();
         }
 
         @Hint(type = "transactional", value = "readOnly: true")

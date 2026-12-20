@@ -17,6 +17,7 @@ package com.aspectran.jpa.querydsl;
 
 import com.aspectran.core.component.bean.annotation.Advisable;
 import com.aspectran.jpa.AbstractEntityManagerProvider;
+import com.aspectran.jpa.EntityManagerAdvice;
 import com.querydsl.core.Tuple;
 import com.querydsl.core.types.EntityPath;
 import com.querydsl.core.types.Expression;
@@ -62,11 +63,12 @@ public abstract class AbstractEntityQuery extends AbstractEntityManagerProvider 
     @Override
     public JPADeleteClause delete(EntityPath<?> path) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
         if (templates != null) {
-            return new JPADeleteClause(getEntityManager(), path, templates);
+            return new JPADeleteClause(advice.getEntityManager(), path, templates);
         } else {
-            return new JPADeleteClause(getEntityManager(), path);
+            return new JPADeleteClause(advice.getEntityManager(), path);
         }
     }
 
@@ -128,11 +130,12 @@ public abstract class AbstractEntityQuery extends AbstractEntityManagerProvider 
     @Override
     public JPAUpdateClause update(EntityPath<?> path) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
         if (templates != null) {
-            return new JPAUpdateClause(getEntityManager(), path, templates);
+            return new JPAUpdateClause(advice.getEntityManager(), path, templates);
         } else {
-            return new JPAUpdateClause(getEntityManager(), path);
+            return new JPAUpdateClause(advice.getEntityManager(), path);
         }
     }
 
@@ -140,11 +143,12 @@ public abstract class AbstractEntityQuery extends AbstractEntityManagerProvider 
     @Override
     public JPAInsertClause insert(EntityPath<?> path) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
         if (templates != null) {
-            return new JPAInsertClause(getEntityManager(), path, templates);
+            return new JPAInsertClause(advice.getEntityManager(), path, templates);
         } else {
-            return new JPAInsertClause(getEntityManager(), path);
+            return new JPAInsertClause(advice.getEntityManager(), path);
         }
     }
 

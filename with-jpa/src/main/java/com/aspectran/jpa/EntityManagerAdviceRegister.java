@@ -29,6 +29,7 @@ import com.aspectran.core.context.rule.PointcutPatternRule;
 import com.aspectran.core.context.rule.PointcutRule;
 import com.aspectran.core.context.rule.type.JoinpointTargetType;
 import com.aspectran.core.context.rule.type.PointcutType;
+import com.aspectran.jpa.tx.TransactionContext;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ToStringBuilder;
 import jakarta.persistence.EntityManagerFactory;
@@ -210,6 +211,7 @@ public class EntityManagerAdviceRegister {
                 if (readOnly) {
                     entityManagerAdvice.setReadOnly(true);
                 }
+                TransactionContext.onAdviceCreated(activity, entityManagerAdvice);
                 return entityManagerAdvice;
             }
 

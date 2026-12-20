@@ -16,6 +16,7 @@
 package com.aspectran.jpa;
 
 import com.aspectran.core.activity.Activity;
+import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
 import com.aspectran.utils.ClassUtils;
@@ -37,6 +38,18 @@ import org.jspecify.annotations.NonNull;
  * <p>Created: 2025-04-24</p>
  */
 public abstract class AbstractEntityManagerProvider extends AbstractEntityManagerAgent {
+
+    /**
+     * Method name patterns for JPA query creation that can be routed to a replica
+     * when a read-only transactional hint is active.
+     */
+    protected static final String[] QUERY_METHOD_PATTERNS = {
+            "createQuery*",
+            "createNamedQuery*",
+            "createNativeQuery*",
+            "createNamedStoredProcedureQuery*",
+            "createStoredProcedureQuery*"
+    };
 
     /** Method name patterns for management that do not require transactional advice. */
     protected static final String[] MANAGEMENT_METHOD_PATTERNS = {
@@ -189,31 +202,59 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
 
     /**
      * Resolves the {@link EntityManagerAdvice} for primary/replica routing.
-     * <p>If a primary advice is present in the current activity (either already open or
-     * activated for the current primary operation), it always takes precedence over
-     * a replica advice so that write operations are never directed to a replica.</p>
+     * <p>When {@code primaryPreferred} is {@code false} (read or management operations),
+     * an already-open primary advice is reused, followed by a replica advice when a
+     * read-only transactional hint is active or the replica advice is already open.
+     * When {@code primaryPreferred} is {@code true} (transactional/write operations),
+     * an unopened primary advice takes precedence over an already-open replica advice
+     * unless a read-only transactional hint is active.</p>
      * @param primaryAspectId the primary aspect ID
      * @param replicaAspectId the replica aspect ID
+     * @param primaryPreferred whether primary advice should be preferred over an already-open replica
      * @return the resolved {@link EntityManagerAdvice}
      */
     @NonNull
     protected EntityManagerAdvice resolveRoutingEntityManagerAdvice(@NonNull String primaryAspectId,
-                                                                    @NonNull String replicaAspectId) {
+                                                                    @NonNull String replicaAspectId,
+                                                                    boolean primaryPreferred) {
         Activity currentActivity = getAvailableActivity();
         checkTransactional(currentActivity);
 
         EntityManagerAdvice primaryAdvice = currentActivity.getAvailableAdvice(primaryAspectId);
-        if (primaryAdvice != null) {
+        if (primaryAdvice != null && primaryAdvice.isOpen()) {
             return primaryAdvice;
         }
 
         EntityManagerAdvice replicaAdvice = currentActivity.getAvailableAdvice(replicaAspectId);
+        if (isReadOnlyHint(currentActivity) && replicaAdvice != null) {
+            return replicaAdvice;
+        }
+
+        if (!primaryPreferred && replicaAdvice != null && replicaAdvice.isOpen()) {
+            return replicaAdvice;
+        }
+
+        if (primaryAdvice != null) {
+            return primaryAdvice;
+        }
+
         if (replicaAdvice != null) {
             return replicaAdvice;
         }
 
         throw new IllegalStateException("No transactional context found for the current activity; " +
                 "ensure the activity is advised by aspect '" + primaryAspectId + "' or '" + replicaAspectId + "'");
+    }
+
+    /**
+     * Returns whether a read-only {@code transactional} hint is active in the given activity.
+     * @param activity the current activity
+     * @return {@code true} if {@code @Hint(type = "transactional", value = "readOnly: true")}
+     *         is active, {@code false} otherwise
+     */
+    protected boolean isReadOnlyHint(@NonNull Activity activity) {
+        HintParameters hint = activity.peekHint("transactional");
+        return (hint != null && hint.getBoolean("readOnly", false));
     }
 
     /**

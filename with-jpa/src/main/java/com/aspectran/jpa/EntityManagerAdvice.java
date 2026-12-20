@@ -24,6 +24,8 @@ import jakarta.persistence.FlushModeType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * Advice bean that manages the lifecycle of a JPA {@link EntityManager}.
  *
@@ -45,11 +47,19 @@ public class EntityManagerAdvice {
 
     private static final Logger logger = LoggerFactory.getLogger(EntityManagerAdvice.class);
 
+    private static final String JAKARTA_QUERY_TIMEOUT = "jakarta.persistence.query.timeout";
+
     private final EntityManagerFactory entityManagerFactory;
 
     private EntityManager entityManager;
 
     private boolean readOnly;
+
+    private boolean rollbackOnly;
+
+    private int timeoutSeconds = -1;
+
+    private long deadlineNanos;
 
     /**
      * Flag indicating whether the EntityManager was closed by external logic.
@@ -85,6 +95,47 @@ public class EntityManagerAdvice {
     }
 
     /**
+     * Returns whether the current transaction has been marked for rollback-only.
+     * @return {@code true} if marked for rollback-only, {@code false} otherwise
+     */
+    public boolean isRollbackOnly() {
+        return rollbackOnly;
+    }
+
+    /**
+     * Marks the current transaction as rollback-only so that a subsequent {@link #commit()}
+     * performs a rollback instead of committing.
+     */
+    public void setRollbackOnly() {
+        this.rollbackOnly = true;
+    }
+
+    /**
+     * Returns the transaction timeout in seconds, or {@code -1} if no timeout is configured.
+     * @return the timeout in seconds
+     */
+    public int getTimeoutSeconds() {
+        return timeoutSeconds;
+    }
+
+    /**
+     * Sets the transaction timeout in seconds.
+     * @param timeoutSeconds the timeout in seconds, or {@code -1} for no timeout
+     */
+    public void setTimeoutSeconds(int timeoutSeconds) {
+        ensureNotOpen();
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    /**
+     * Returns the {@link EntityManagerFactory} used by this advice.
+     * @return the EntityManagerFactory
+     */
+    public EntityManagerFactory getEntityManagerFactory() {
+        return entityManagerFactory;
+    }
+
+    /**
      * Returns the {@link EntityManager} currently managed by this advice.
      * @return the active {@link EntityManager}
      */
@@ -107,6 +158,15 @@ public class EntityManagerAdvice {
     }
 
     /**
+     * Returns whether a local transaction started by this advice is currently active.
+     * @return {@code true} if transactional, {@code false} otherwise
+     */
+    public boolean isTransactional() {
+        return (transactional && entityManager != null && entityManager.isOpen() &&
+                entityManager.getTransaction().isActive());
+    }
+
+    /**
      * Lazily creates and holds an {@link EntityManager} if one is not already active.
      * This method prepares the advice for subsequent data access operations.
      */
@@ -119,6 +179,12 @@ public class EntityManagerAdvice {
             entityManager = entityManagerFactory.createEntityManager();
             if (readOnly) {
                 entityManager.setFlushMode(FlushModeType.COMMIT);
+            }
+            if (timeoutSeconds > 0) {
+                entityManager.setProperty(JAKARTA_QUERY_TIMEOUT, (int) TimeUnit.SECONDS.toMillis(timeoutSeconds));
+                if (deadlineNanos == 0L) {
+                    deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+                }
             }
 
             if (logger.isTraceEnabled()) {
@@ -182,12 +248,16 @@ public class EntityManagerAdvice {
     }
 
     /**
-     * Commits the active local transaction.
+     * Commits the active local transaction, or rolls back if marked as rollback-only.
      * This operation is a no-op if the advice is in read-only mode, or the
      * {@code EntityManager} is not open or has been marked as arbitrarily closed.
      */
     public void commit() {
         if (readOnly || isEntityManagerUnavailable()) {
+            return;
+        }
+        if (rollbackOnly) {
+            rollbackTransaction();
             return;
         }
         commitTransaction();
@@ -210,6 +280,9 @@ public class EntityManagerAdvice {
     private void beginTransaction() {
         EntityTransaction transaction = getEntityManager().getTransaction();
         if (!transaction.isActive()) {
+            if (timeoutSeconds > 0 && deadlineNanos == 0L) {
+                deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+            }
             if (logger.isTraceEnabled()) {
                 logger.trace("Begin transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
             }
@@ -227,6 +300,13 @@ public class EntityManagerAdvice {
                 if (entityManager != null && entityManager.isOpen()) {
                     EntityTransaction transaction = entityManager.getTransaction();
                     if (transaction.isActive()) {
+                        if (deadlineNanos > 0L && System.nanoTime() > deadlineNanos) {
+                            if (logger.isTraceEnabled()) {
+                                logger.trace("Transaction timed out for {}", ObjectUtils.simpleIdentityToString(entityManager));
+                            }
+                            transaction.rollback();
+                            throw new IllegalStateException("Transaction timed out after " + timeoutSeconds + " seconds");
+                        }
                         if (logger.isTraceEnabled()) {
                             logger.trace("Commit transaction for {}", ObjectUtils.simpleIdentityToString(entityManager));
                         }
@@ -235,6 +315,8 @@ public class EntityManagerAdvice {
                 }
             } finally {
                 transactional = false;
+                rollbackOnly = false;
+                deadlineNanos = 0L;
             }
         }
     }
@@ -255,6 +337,8 @@ public class EntityManagerAdvice {
             }
         } finally {
             transactional = false;
+            rollbackOnly = false;
+            deadlineNanos = 0L;
         }
     }
 

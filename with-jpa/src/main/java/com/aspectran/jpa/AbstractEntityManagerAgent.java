@@ -55,24 +55,27 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Override
     public void persist(Object entity) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().persist(entity);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().persist(entity);
     }
 
     @Advisable
     @Override
     public <T> T merge(T entity) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().merge(entity);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().merge(entity);
     }
 
     @Advisable
     @Override
     public void remove(Object entity) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().remove(entity);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().remove(entity);
     }
 
     @Advisable
@@ -145,64 +148,72 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Override
     public void lock(Object entity, LockModeType lockMode) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().lock(entity, lockMode);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().lock(entity, lockMode);
     }
 
     @Advisable
     @Override
     public void lock(Object entity, LockModeType lockMode, Map<String, Object> properties) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().lock(entity, lockMode, properties);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().lock(entity, lockMode, properties);
     }
 
     @Advisable
     @Override
     public void lock(Object entity, LockModeType lockMode, LockOption... options) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().lock(entity, lockMode, options);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().lock(entity, lockMode, options);
     }
 
     @Advisable
     @Override
     public void refresh(Object entity) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().refresh(entity);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().refresh(entity);
     }
 
     @Advisable
     @Override
     public void refresh(Object entity, Map<String, Object> properties) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().refresh(entity, properties);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().refresh(entity, properties);
     }
 
     @Advisable
     @Override
     public void refresh(Object entity, LockModeType lockMode) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().refresh(entity, lockMode);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().refresh(entity, lockMode);
     }
 
     @Advisable
     @Override
     public void refresh(Object entity, LockModeType lockMode, Map<String, Object> properties) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().refresh(entity, lockMode, properties);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().refresh(entity, lockMode, properties);
     }
 
     @Advisable
     @Override
     public void refresh(Object entity, RefreshOption... options) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().refresh(entity, options);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().refresh(entity, options);
     }
 
     @Advisable
@@ -226,8 +237,9 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Advisable
     @Override
     public LockModeType getLockMode(Object entity) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().getLockMode(entity);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().getLockMode(entity);
     }
 
     @Advisable
@@ -269,123 +281,140 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Advisable
     @Override
     public Query createQuery(String qlString) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(qlString);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(qlString);
     }
 
     @Advisable
     @Override
     public <T> TypedQuery<T> createQuery(CriteriaQuery<T> criteriaQuery) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(criteriaQuery);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(criteriaQuery);
     }
 
     @Advisable
     @Override
     public <T> TypedQuery<T> createQuery(CriteriaSelect<T> selectQuery) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(selectQuery);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(selectQuery);
     }
 
     @Advisable
     @Override
     public Query createQuery(CriteriaUpdate<?> updateQuery) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(updateQuery);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(updateQuery);
     }
 
     @Advisable
     @Override
     public Query createQuery(CriteriaDelete<?> deleteQuery) {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(deleteQuery);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(deleteQuery);
     }
 
     @Advisable
     @Override
     public <T> TypedQuery<T> createQuery(String qlString, Class<T> resultClass) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(qlString, resultClass);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(qlString, resultClass);
     }
 
     @Advisable
     @Override
     public Query createNamedQuery(String name) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createNamedQuery(name);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createNamedQuery(name);
     }
 
     @Advisable
     @Override
     public <T> TypedQuery<T> createNamedQuery(String name, Class<T> resultClass) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createNamedQuery(name, resultClass);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createNamedQuery(name, resultClass);
     }
 
     @Advisable
     @Override
     public <T> TypedQuery<T> createQuery(TypedQueryReference<T> reference) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createQuery(reference);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createQuery(reference);
     }
 
     @Advisable
     @Override
     public Query createNativeQuery(String sqlString) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createNativeQuery(sqlString);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createNativeQuery(sqlString);
     }
 
     @Advisable
     @Override
     public <T> Query createNativeQuery(String sqlString, Class<T> resultClass) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createNativeQuery(sqlString, resultClass);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createNativeQuery(sqlString, resultClass);
     }
 
     @Advisable
     @Override
     public Query createNativeQuery(String sqlString, String resultSetMapping) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createNativeQuery(sqlString, resultSetMapping);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createNativeQuery(sqlString, resultSetMapping);
     }
 
     @Advisable
     @Override
     public StoredProcedureQuery createNamedStoredProcedureQuery(String name) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createNamedStoredProcedureQuery(name);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createNamedStoredProcedureQuery(name);
     }
 
     @Advisable
     @Override
     public StoredProcedureQuery createStoredProcedureQuery(String procedureName) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createStoredProcedureQuery(procedureName);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createStoredProcedureQuery(procedureName);
     }
 
     @Advisable
     @Override
     public StoredProcedureQuery createStoredProcedureQuery(String procedureName, Class<?>... resultClasses) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createStoredProcedureQuery(procedureName, resultClasses);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createStoredProcedureQuery(procedureName, resultClasses);
     }
 
     @Advisable
     @Override
     public StoredProcedureQuery createStoredProcedureQuery(String procedureName, String... resultSetMappings) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().createStoredProcedureQuery(procedureName, resultSetMappings);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().createStoredProcedureQuery(procedureName, resultSetMappings);
     }
 
     @Advisable
     @Override
     public void joinTransaction() {
         assertNotReadOnly();
-        getEntityManagerAdvice().transactional();
-        getEntityManager().joinTransaction();
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().joinTransaction();
     }
 
     @Advisable
@@ -464,15 +493,27 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
     @Advisable
     @Override
     public <C> void runWithConnection(ConnectionConsumer<C> action) {
-        getEntityManagerAdvice().transactional();
-        getEntityManager().runWithConnection(action);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        advice.getEntityManager().runWithConnection(action);
     }
 
     @Advisable
     @Override
     public <C, T> T callWithConnection(ConnectionFunction<C, T> function) {
-        getEntityManagerAdvice().transactional();
-        return getEntityManager().callWithConnection(function);
+        EntityManagerAdvice advice = getTransactionalEntityManagerAdvice();
+        advice.transactional();
+        return advice.getEntityManager().callWithConnection(function);
+    }
+
+    /**
+     * Returns the {@link EntityManagerAdvice} to use for transactional or write operations.
+     * Subclasses such as routing agents override this to prefer the primary advice over an
+     * already-open replica advice unless a read-only hint is active.
+     * @return the EntityManagerAdvice for transactional operations
+     */
+    protected EntityManagerAdvice getTransactionalEntityManagerAdvice() {
+        return getEntityManagerAdvice();
     }
 
     /**
@@ -489,7 +530,7 @@ public abstract class AbstractEntityManagerAgent extends InstantActivitySupport
             throw new IllegalStateException("Data modification operations (persist, merge, remove, etc.) " +
                     "are not allowed within a read-only transactional hint.");
         }
-        if (getEntityManagerAdvice().isReadOnly()) {
+        if (getTransactionalEntityManagerAdvice().isReadOnly()) {
             throw new IllegalStateException("Data modification operations (persist, merge, remove, etc.) " +
                     "are not allowed within a read-only transactional context.");
         }

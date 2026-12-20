@@ -119,7 +119,12 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
     @Override
     @NonNull
     public EntityManagerAdvice getEntityManagerAdvice() {
-        return resolveRoutingEntityManagerAdvice(primaryAspectId, replicaAspectId);
+        return resolveRoutingEntityManagerAdvice(primaryAspectId, replicaAspectId, false);
+    }
+
+    @Override
+    protected EntityManagerAdvice getTransactionalEntityManagerAdvice() {
+        return resolveRoutingEntityManagerAdvice(primaryAspectId, replicaAspectId, true);
     }
 
     @Override
@@ -133,8 +138,9 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
 
         String replicaFactoryBeanId = (replicaEntityManagerFactoryBeanId != null ?
                 replicaEntityManagerFactoryBeanId : getEntityManagerFactoryBeanId());
+        String[] replicaIncludePatterns = combinePatterns(readOnlyPatterns, QUERY_METHOD_PATTERNS);
         registerEntityManagerAdvice(replicaAspectId, replicaFactoryBeanId,
-                true, readOnlyPatterns, null);
+                true, replicaIncludePatterns, null);
 
         setInitialized(true);
     }
