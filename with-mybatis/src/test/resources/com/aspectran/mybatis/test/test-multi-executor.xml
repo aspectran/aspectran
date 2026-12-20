@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE aspectran PUBLIC "-//ASPECTRAN//DTD Aspectran 9.0//EN"
+        "https://aspectran.com/dtd/aspectran-9.dtd">
+<aspectran>
+
+    <bean id="multiBatchSqlSession" class="com.aspectran.mybatis.DefaultSqlSessionAgent">
+        <argument>multiBatchTxAspect</argument>
+        <property name="targetBeanId">multiBatchSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">sqlSessionFactory</property>
+        <property name="executorType">BATCH</property>
+    </bean>
+
+    <bean id="multiReuseSqlSession" class="com.aspectran.mybatis.DefaultSqlSessionAgent">
+        <argument>multiReuseTxAspect</argument>
+        <property name="targetBeanId">multiReuseSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">sqlSessionFactory</property>
+        <property name="executorType">REUSE</property>
+    </bean>
+
+    <bean id="multiExecutorMapperProvider" class="com.aspectran.mybatis.MultiExecutorSqlMapperProvider">
+        <argument>#{singleSqlSession}</argument>
+        <property name="batchSqlSession">#{multiBatchSqlSession}</property>
+        <property name="reuseSqlSession">#{multiReuseSqlSession}</property>
+    </bean>
+
+</aspectran>
