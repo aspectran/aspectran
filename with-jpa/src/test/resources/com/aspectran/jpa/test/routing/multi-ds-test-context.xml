@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE aspectran PUBLIC "-//ASPECTRAN//DTD Aspectran 9.0//EN"
+        "https://aspectran.com/dtd/aspectran-9.dtd">
+<aspectran>
+
+    <bean id="multiDefaultDs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:multi_ds_default;DB_CLOSE_DELAY=-1</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="tenantADs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:multi_ds_tenant_a;DB_CLOSE_DELAY=-1</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="tenantBDs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:multi_ds_tenant_b;DB_CLOSE_DELAY=-1</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="replicaPoolPrimaryDs" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:replica_pool_primary;DB_CLOSE_DELAY=-1</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="replica1Ds" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:replica_pool_r1;DB_CLOSE_DELAY=-1</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+    <bean id="replica2Ds" class="org.h2.jdbcx.JdbcDataSource">
+        <property name="URL">jdbc:h2:mem:replica_pool_r2;DB_CLOSE_DELAY=-1</property>
+        <property name="user">sa</property>
+        <property name="password"/>
+    </bean>
+
+    <bean id="multiDefaultEmf" class="com.aspectran.jpa.EntityManagerFactoryBean" lazyDestroy="true">
+        <argument>multi-default</argument>
+        <property name="provider">org.hibernate.jpa.HibernatePersistenceProvider</property>
+        <property name="transactionType">RESOURCE_LOCAL</property>
+        <property name="nonJtaDataSource">#{multiDefaultDs}</property>
+        <property name="packagesToScan" type="array">
+            <value>com.aspectran.jpa.test.common.model</value>
+        </property>
+        <property name="properties" type="map">
+            <entry name="hibernate.hbm2ddl.auto">create-drop</entry>
+            <entry name="hibernate.transaction.jta.platform">org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform</entry>
+        </property>
+    </bean>
+
+    <bean id="tenantAEmf" class="com.aspectran.jpa.EntityManagerFactoryBean" lazyDestroy="true">
+        <argument>tenant-a</argument>
+        <property name="provider">org.hibernate.jpa.HibernatePersistenceProvider</property>
+        <property name="transactionType">RESOURCE_LOCAL</property>
+        <property name="nonJtaDataSource">#{tenantADs}</property>
+        <property name="packagesToScan" type="array">
+            <value>com.aspectran.jpa.test.common.model</value>
+        </property>
+        <property name="properties" type="map">
+            <entry name="hibernate.hbm2ddl.auto">create-drop</entry>
+            <entry name="hibernate.transaction.jta.platform">org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform</entry>
+        </property>
+    </bean>
+
+    <bean id="tenantBEmf" class="com.aspectran.jpa.EntityManagerFactoryBean" lazyDestroy="true">
+        <argument>tenant-b</argument>
+        <property name="provider">org.hibernate.jpa.HibernatePersistenceProvider</property>
+        <property name="transactionType">RESOURCE_LOCAL</property>
+        <property name="nonJtaDataSource">#{tenantBDs}</property>
+        <property name="packagesToScan" type="array">
+            <value>com.aspectran.jpa.test.common.model</value>
+        </property>
+        <property name="properties" type="map">
+            <entry name="hibernate.hbm2ddl.auto">create-drop</entry>
+            <entry name="hibernate.transaction.jta.platform">org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform</entry>
+        </property>
+    </bean>
+
+    <bean id="replicaPoolPrimaryEmf" class="com.aspectran.jpa.EntityManagerFactoryBean" lazyDestroy="true">
+        <argument>pool-primary</argument>
+        <property name="provider">org.hibernate.jpa.HibernatePersistenceProvider</property>
+        <property name="transactionType">RESOURCE_LOCAL</property>
+        <property name="nonJtaDataSource">#{replicaPoolPrimaryDs}</property>
+        <property name="packagesToScan" type="array">
+            <value>com.aspectran.jpa.test.common.model</value>
+        </property>
+        <property name="properties" type="map">
+            <entry name="hibernate.hbm2ddl.auto">create-drop</entry>
+            <entry name="hibernate.transaction.jta.platform">org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform</entry>
+        </property>
+    </bean>
+
+    <bean id="replica1Emf" class="com.aspectran.jpa.EntityManagerFactoryBean" lazyDestroy="true">
+        <argument>replica-1</argument>
+        <property name="provider">org.hibernate.jpa.HibernatePersistenceProvider</property>
+        <property name="transactionType">RESOURCE_LOCAL</property>
+        <property name="nonJtaDataSource">#{replica1Ds}</property>
+        <property name="packagesToScan" type="array">
+            <value>com.aspectran.jpa.test.common.model</value>
+        </property>
+        <property name="properties" type="map">
+            <entry name="hibernate.hbm2ddl.auto">create-drop</entry>
+            <entry name="hibernate.transaction.jta.platform">org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform</entry>
+        </property>
+    </bean>
+
+    <bean id="replica2Emf" class="com.aspectran.jpa.EntityManagerFactoryBean" lazyDestroy="true">
+        <argument>replica-2</argument>
+        <property name="provider">org.hibernate.jpa.HibernatePersistenceProvider</property>
+        <property name="transactionType">RESOURCE_LOCAL</property>
+        <property name="nonJtaDataSource">#{replica2Ds}</property>
+        <property name="packagesToScan" type="array">
+            <value>com.aspectran.jpa.test.common.model</value>
+        </property>
+        <property name="properties" type="map">
+            <entry name="hibernate.hbm2ddl.auto">create-drop</entry>
+            <entry name="hibernate.transaction.jta.platform">org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform</entry>
+        </property>
+    </bean>
+
+    <bean id="multiTenantEm" class="com.aspectran.jpa.routing.MultiDataSourceEntityManagerAgent">
+        <argument>multiTenantEmTxAspect</argument>
+        <property name="targetBeanId">multiTenantEm</property>
+        <property name="entityManagerFactoryBeanId">multiDefaultEmf</property>
+        <property name="targetEntityManagerFactoryBeanIds" type="map">
+            <entry name="tenantA">tenantAEmf</entry>
+            <entry name="tenantB">tenantBEmf</entry>
+        </property>
+    </bean>
+
+    <bean id="multiTenantQuery" class="com.aspectran.jpa.querydsl.routing.MultiDataSourceEntityQuery">
+        <argument>multiTenantQueryTxAspect</argument>
+        <property name="targetBeanId">multiTenantQuery</property>
+        <property name="entityManagerFactoryBeanId">multiDefaultEmf</property>
+        <property name="targetEntityManagerFactoryBeanIds" type="map">
+            <entry name="tenantA">tenantAEmf</entry>
+            <entry name="tenantB">tenantBEmf</entry>
+        </property>
+    </bean>
+
+    <bean id="pooledRoutingEm" class="com.aspectran.jpa.routing.RoutingEntityManagerAgent">
+        <argument>pooledPrimaryTxAspect</argument>
+        <argument>pooledReplicaTxAspect</argument>
+        <property name="targetBeanId">pooledRoutingEm</property>
+        <property name="entityManagerFactoryBeanId">replicaPoolPrimaryEmf</property>
+        <property name="replicaEntityManagerFactoryBeanIds" type="array">
+            <value>replica1Emf</value>
+            <value>replica2Emf</value>
+        </property>
+        <property name="fallbackToPrimaryOnReplicaUnavailable" valueType="boolean">true</property>
+    </bean>
+
+    <bean id="tenantHintService" class="com.aspectran.jpa.test.routing.MultiDataSourceAndTenantTest$TenantHintService">
+        <property name="multiTenantQuery">#{multiTenantQuery}</property>
+    </bean>
+
+</aspectran>

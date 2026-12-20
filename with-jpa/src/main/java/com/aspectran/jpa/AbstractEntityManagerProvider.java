@@ -19,10 +19,19 @@ import com.aspectran.core.activity.Activity;
 import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
+import com.aspectran.jpa.routing.TenantContext;
+import com.aspectran.utils.Assert;
 import com.aspectran.utils.ClassUtils;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 /**
  * Base support class for JPA {@link EntityManager} agents.
@@ -38,6 +47,8 @@ import org.jspecify.annotations.NonNull;
  * <p>Created: 2025-04-24</p>
  */
 public abstract class AbstractEntityManagerProvider extends AbstractEntityManagerAgent {
+
+    private static final Logger logger = LoggerFactory.getLogger(AbstractEntityManagerProvider.class);
 
     /**
      * Method name patterns for JPA query creation that can be routed to a replica
@@ -281,6 +292,128 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
             register.setExcludeMethodNamePatterns(excludePatterns);
             register.register();
         }
+    }
+
+    /**
+     * Registers an {@link EntityManagerAdvice} aspect using a dynamic per-activity
+     * {@link EntityManagerFactory} resolver if not already present in the registry.
+     * @param txAspectId the aspect ID
+     * @param factoryResolver dynamic resolver function for the target {@link EntityManagerFactory}
+     * @param readOnly whether the advice is read-only
+     * @param includePatterns method name patterns to include, or {@code null}
+     * @param excludePatterns method name patterns to exclude, or {@code null}
+     */
+    protected void registerEntityManagerAdvice(@NonNull String txAspectId,
+                                               @NonNull Function<Activity, EntityManagerFactory> factoryResolver,
+                                               boolean readOnly,
+                                               String[] includePatterns,
+                                               String[] excludePatterns) {
+        if (!getAspectRuleRegistry().contains(txAspectId)) {
+            EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
+            register.setTxAspectId(txAspectId);
+            register.setEntityManagerFactoryResolver(factoryResolver);
+            register.setTargetBeanId(targetBeanId);
+            register.setTargetBeanClass(getTargetBeanClass());
+            register.setReadOnly(readOnly);
+            register.setIncludeMethodNamePatterns(includePatterns);
+            register.setExcludeMethodNamePatterns(excludePatterns);
+            register.register();
+        }
+    }
+
+    /**
+     * Resolves an available replica {@link EntityManagerFactory} using round-robin
+     * selection across {@code replicaFactoryBeanIds}, optionally falling back to
+     * {@code primaryFactoryBeanId} when no open replica factory is available.
+     * @param primaryFactoryBeanId the primary {@link EntityManagerFactory} bean ID
+     * @param replicaFactoryBeanIds candidate replica {@link EntityManagerFactory} bean IDs
+     * @param roundRobinCounter counter used for round-robin selection
+     * @param fallbackToPrimary whether to fall back to the primary factory if replicas are unavailable
+     * @return the resolved {@link EntityManagerFactory}
+     */
+    protected EntityManagerFactory resolveReplicaEntityManagerFactory(@Nullable String primaryFactoryBeanId,
+                                                                      String @NonNull [] replicaFactoryBeanIds,
+                                                                      @NonNull AtomicInteger roundRobinCounter,
+                                                                      boolean fallbackToPrimary) {
+        int count = replicaFactoryBeanIds.length;
+        int startIndex = (count > 1 ? (roundRobinCounter.getAndIncrement() & Integer.MAX_VALUE) % count : 0);
+        for (int i = 0; i < count; i++) {
+            String candidateId = replicaFactoryBeanIds[(startIndex + i) % count];
+            try {
+                EntityManagerFactory emf = getBeanRegistry().getBean(EntityManagerFactory.class, candidateId);
+                if (emf != null && emf.isOpen()) {
+                    return emf;
+                }
+                if (logger.isWarnEnabled()) {
+                    logger.warn("Replica EntityManagerFactory '{}' is closed or unavailable", candidateId);
+                }
+            } catch (Exception e) {
+                if (logger.isWarnEnabled()) {
+                    logger.warn("Failed to resolve replica EntityManagerFactory '{}': {}", candidateId, e.getMessage());
+                }
+            }
+        }
+        if (fallbackToPrimary) {
+            if (logger.isWarnEnabled()) {
+                logger.warn("All configured replica EntityManagerFactories are unavailable; falling back to primary '{}'",
+                        primaryFactoryBeanId);
+            }
+            return getBeanRegistry().getBean(EntityManagerFactory.class, primaryFactoryBeanId);
+        }
+        throw new IllegalStateException("No available replica EntityManagerFactory found");
+    }
+
+    /**
+     * Resolves a routing key using standard hints ({@code transactional.target},
+     * {@code transactional.tenant}, {@code routing.key}) or {@link TenantContext}.
+     * @param activity the current activity
+     * @return the resolved routing key, or {@code null}
+     */
+    @Nullable
+    protected static Object resolveDefaultRoutingKey(@NonNull Activity activity) {
+        HintParameters txHint = activity.peekHint("transactional");
+        if (txHint != null) {
+            String target = txHint.getString("target");
+            if (target != null && !target.isEmpty()) {
+                return target;
+            }
+            String tenant = txHint.getString("tenant");
+            if (tenant != null && !tenant.isEmpty()) {
+                return tenant;
+            }
+        }
+        HintParameters routingHint = activity.peekHint("routing");
+        if (routingHint != null) {
+            String key = routingHint.getString("key");
+            if (key != null && !key.isEmpty()) {
+                return key;
+            }
+        }
+        return TenantContext.getCurrentTenant();
+    }
+
+    /**
+     * Resolves a target {@link EntityManagerFactory} from {@code targetFactoryBeanIds}
+     * by routing key, falling back to {@code defaultFactoryBeanId} when lenient fallback is enabled.
+     * @param routingKey the resolved routing key (may be {@code null})
+     * @param targetFactoryBeanIds map of routing keys to {@link EntityManagerFactory} bean IDs
+     * @param defaultFactoryBeanId the fallback {@link EntityManagerFactory} bean ID
+     * @param lenientFallback whether to fall back to the default factory when the key is missing or unmapped
+     * @return the resolved {@link EntityManagerFactory}
+     */
+    protected EntityManagerFactory resolveTargetEntityManagerFactory(@Nullable Object routingKey,
+                                                                     @NonNull Map<?, String> targetFactoryBeanIds,
+                                                                     @Nullable String defaultFactoryBeanId,
+                                                                     boolean lenientFallback) {
+        Assert.notNull(targetFactoryBeanIds, "targetFactoryBeanIds must not be null");
+        String targetBeanId = (routingKey != null ? targetFactoryBeanIds.get(routingKey) : null);
+        if (targetBeanId != null) {
+            return getBeanRegistry().getBean(EntityManagerFactory.class, targetBeanId);
+        }
+        if (lenientFallback) {
+            return getBeanRegistry().getBean(EntityManagerFactory.class, defaultFactoryBeanId);
+        }
+        throw new IllegalStateException("Cannot resolve EntityManagerFactory for routing key '" + routingKey + "'");
     }
 
     /**

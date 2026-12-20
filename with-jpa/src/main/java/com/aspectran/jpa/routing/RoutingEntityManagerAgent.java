@@ -21,6 +21,8 @@ import com.aspectran.jpa.EntityManagerAdvice;
 import com.aspectran.utils.Assert;
 import org.jspecify.annotations.NonNull;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * Advanced {@link jakarta.persistence.EntityManager} agent that routes operations
  * between primary and replica aspects based on the method name patterns.
@@ -48,6 +50,12 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
     private final String replicaAspectId;
 
     private String replicaEntityManagerFactoryBeanId;
+
+    private String[] replicaEntityManagerFactoryBeanIds;
+
+    private boolean fallbackToPrimaryOnReplicaUnavailable = true;
+
+    private final AtomicInteger replicaCounter = new AtomicInteger();
 
     private String[] readOnlyMethodPatterns;
 
@@ -100,6 +108,45 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
     }
 
     /**
+     * Returns the pool of replica {@link jakarta.persistence.EntityManagerFactory} bean IDs
+     * used for round-robin read load balancing.
+     * @return the replica bean IDs, or {@code null}
+     */
+    public String[] getReplicaEntityManagerFactoryBeanIds() {
+        return (replicaEntityManagerFactoryBeanIds != null ? replicaEntityManagerFactoryBeanIds.clone() : null);
+    }
+
+    /**
+     * Sets multiple replica {@link jakarta.persistence.EntityManagerFactory} bean IDs
+     * for round-robin load balancing and failover.
+     * @param replicaEntityManagerFactoryBeanIds the replica bean IDs
+     */
+    public void setReplicaEntityManagerFactoryBeanIds(String... replicaEntityManagerFactoryBeanIds) {
+        checkNotInitialized();
+        this.replicaEntityManagerFactoryBeanIds = (replicaEntityManagerFactoryBeanIds != null ?
+                replicaEntityManagerFactoryBeanIds.clone() : null);
+    }
+
+    /**
+     * Returns whether to fall back to the primary {@link jakarta.persistence.EntityManagerFactory}
+     * when all configured replicas are closed or unavailable.
+     * @return {@code true} to fall back to primary (default), {@code false} otherwise
+     */
+    public boolean isFallbackToPrimaryOnReplicaUnavailable() {
+        return fallbackToPrimaryOnReplicaUnavailable;
+    }
+
+    /**
+     * Sets whether to fall back to the primary {@link jakarta.persistence.EntityManagerFactory}
+     * when all configured replicas are closed or unavailable.
+     * @param fallbackToPrimaryOnReplicaUnavailable {@code true} to fall back to primary
+     */
+    public void setFallbackToPrimaryOnReplicaUnavailable(boolean fallbackToPrimaryOnReplicaUnavailable) {
+        checkNotInitialized();
+        this.fallbackToPrimaryOnReplicaUnavailable = fallbackToPrimaryOnReplicaUnavailable;
+    }
+
+    /**
      * Returns the method name patterns routed to the replica aspect.
      * @return the read-only method name patterns, or {@code null} if using defaults
      */
@@ -136,11 +183,26 @@ public class RoutingEntityManagerAgent extends AbstractEntityManagerProvider imp
         registerEntityManagerAdvice(primaryAspectId, getEntityManagerFactoryBeanId(),
                 isReadOnly(), null, excludePatterns);
 
-        String replicaFactoryBeanId = (replicaEntityManagerFactoryBeanId != null ?
-                replicaEntityManagerFactoryBeanId : getEntityManagerFactoryBeanId());
         String[] replicaIncludePatterns = combinePatterns(readOnlyPatterns, QUERY_METHOD_PATTERNS);
-        registerEntityManagerAdvice(replicaAspectId, replicaFactoryBeanId,
-                true, replicaIncludePatterns, null);
+        if (replicaEntityManagerFactoryBeanIds != null && replicaEntityManagerFactoryBeanIds.length > 0) {
+            String[] poolIds = replicaEntityManagerFactoryBeanIds.clone();
+            registerEntityManagerAdvice(replicaAspectId,
+                    activity -> resolveReplicaEntityManagerFactory(
+                            getEntityManagerFactoryBeanId(), poolIds, replicaCounter,
+                            fallbackToPrimaryOnReplicaUnavailable),
+                    true, replicaIncludePatterns, null);
+        } else if (replicaEntityManagerFactoryBeanId != null && fallbackToPrimaryOnReplicaUnavailable) {
+            String[] singlePool = new String[] { replicaEntityManagerFactoryBeanId };
+            registerEntityManagerAdvice(replicaAspectId,
+                    activity -> resolveReplicaEntityManagerFactory(
+                            getEntityManagerFactoryBeanId(), singlePool, replicaCounter, true),
+                    true, replicaIncludePatterns, null);
+        } else {
+            String replicaFactoryBeanId = (replicaEntityManagerFactoryBeanId != null ?
+                    replicaEntityManagerFactoryBeanId : getEntityManagerFactoryBeanId());
+            registerEntityManagerAdvice(replicaAspectId, replicaFactoryBeanId,
+                    true, replicaIncludePatterns, null);
+        }
 
         setInitialized(true);
     }

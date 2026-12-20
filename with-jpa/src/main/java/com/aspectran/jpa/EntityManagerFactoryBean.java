@@ -22,6 +22,9 @@ import com.aspectran.jpa.auditing.AuditingEntityListener;
 import com.aspectran.jpa.auditing.AuditingHandler;
 import com.aspectran.jpa.auditing.AuditorAware;
 import com.aspectran.jpa.auditing.DateTimeProvider;
+import com.aspectran.jpa.metrics.EclipseLinkQueryMonitorListener;
+import com.aspectran.jpa.metrics.JpaQueryMonitor;
+import com.aspectran.jpa.routing.TenantContext;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ClassScanner;
 import com.aspectran.utils.ClassUtils;
@@ -46,6 +49,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -84,6 +88,12 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
 
     private static final String HIBERNATE_CLASSLOADERS = "hibernate.classLoaders";
 
+    private static final String HIBERNATE_TENANT_RESOLVER = "hibernate.multi_tenant_identifier_resolver";
+
+    private static final String HIBERNATE_STATEMENT_INSPECTOR = "hibernate.session_factory.statement_inspector";
+
+    private static final String ECLIPSELINK_SESSION_EVENT_LISTENER = "eclipselink.session-event-listener";
+
     private static final String BEAN_VALIDATION_FACTORY_CLASS = "jakarta.validation.ValidatorFactory";
 
     private String persistenceUnitName;
@@ -111,6 +121,12 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     private boolean autoDetectValidationFactory = true;
 
     private boolean autoConfigureHibernateClassLoader = true;
+
+    private boolean useTenantContext;
+
+    private String defaultTenant;
+
+    private boolean queryMonitorEnabled;
 
     private AuditingHandler auditingHandler;
 
@@ -225,6 +241,17 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     }
 
     /**
+     * Sets the transaction type for the persistence unit by name
+     * (for example, {@code "RESOURCE_LOCAL"} or {@code "JTA"}).
+     * @param transactionType the transaction type name
+     */
+    public void setTransactionType(String transactionType) {
+        checkNotInitialized();
+        this.transactionType = (transactionType != null ?
+                PersistenceUnitTransactionType.valueOf(transactionType.trim().toUpperCase(Locale.ROOT)) : null);
+    }
+
+    /**
      * Returns the non-JTA {@link DataSource} configured on this factory bean.
      * @return the non-JTA data source
      */
@@ -310,6 +337,16 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     }
 
     /**
+     * Sets the shared cache mode for the persistence unit by name.
+     * @param sharedCacheMode the shared cache mode name
+     */
+    public void setSharedCacheMode(String sharedCacheMode) {
+        checkNotInitialized();
+        this.sharedCacheMode = (sharedCacheMode != null ?
+                SharedCacheMode.valueOf(sharedCacheMode.trim().toUpperCase(Locale.ROOT)) : null);
+    }
+
+    /**
      * Returns the validation mode for the persistence unit.
      * @return the validation mode
      */
@@ -324,6 +361,16 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     public void setValidationMode(ValidationMode validationMode) {
         checkNotInitialized();
         this.validationMode = validationMode;
+    }
+
+    /**
+     * Sets the validation mode for the persistence unit by name.
+     * @param validationMode the validation mode name
+     */
+    public void setValidationMode(String validationMode) {
+        checkNotInitialized();
+        this.validationMode = (validationMode != null ?
+                ValidationMode.valueOf(validationMode.trim().toUpperCase(Locale.ROOT)) : null);
     }
 
     /**
@@ -380,6 +427,62 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
     public void setAutoConfigureHibernateClassLoader(boolean autoConfigureHibernateClassLoader) {
         checkNotInitialized();
         this.autoConfigureHibernateClassLoader = autoConfigureHibernateClassLoader;
+    }
+
+    /**
+     * Returns whether {@link TenantContext} is wired to Hibernate's
+     * {@code CurrentTenantIdentifierResolver}.
+     * @return {@code true} if tenant context resolution is enabled
+     */
+    public boolean isUseTenantContext() {
+        return useTenantContext;
+    }
+
+    /**
+     * Sets whether to automatically bind {@link TenantContext} to Hibernate's
+     * {@code hibernate.multi_tenant_identifier_resolver}.
+     * @param useTenantContext {@code true} to enable tenant resolver wiring
+     */
+    public void setUseTenantContext(boolean useTenantContext) {
+        checkNotInitialized();
+        this.useTenantContext = useTenantContext;
+    }
+
+    /**
+     * Returns the default tenant identifier used when {@link TenantContext#getCurrentTenant()}
+     * returns {@code null}.
+     * @return the default tenant identifier
+     */
+    public String getDefaultTenant() {
+        return defaultTenant;
+    }
+
+    /**
+     * Sets the default tenant identifier used when {@link TenantContext#getCurrentTenant()}
+     * returns {@code null}.
+     * @param defaultTenant the default tenant identifier
+     */
+    public void setDefaultTenant(String defaultTenant) {
+        checkNotInitialized();
+        this.defaultTenant = defaultTenant;
+    }
+
+    /**
+     * Returns whether {@link JpaQueryMonitor} SQL inspection is enabled on this factory.
+     * @return {@code true} if query monitoring is enabled
+     */
+    public boolean isQueryMonitorEnabled() {
+        return queryMonitorEnabled;
+    }
+
+    /**
+     * Sets whether to register Hibernate/EclipseLink SQL query monitoring hooks for
+     * {@link JpaQueryMonitor}.
+     * @param queryMonitorEnabled {@code true} to enable query monitoring
+     */
+    public void setQueryMonitorEnabled(boolean queryMonitorEnabled) {
+        checkNotInitialized();
+        this.queryMonitorEnabled = queryMonitorEnabled;
     }
 
     /**
@@ -545,7 +648,7 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
             PersistenceConfiguration configuration = configuration();
             if (configuration == null && usePersistenceXml) {
                 preConfigure(propertiesToUse);
-                applyHibernateClassLoaderIfNeeded(provider, propertiesToUse);
+                applyProviderEnhancements(provider, propertiesToUse);
                 configureAuditing();
                 entityManagerFactory = Persistence.createEntityManagerFactory(persistenceUnitName, propertiesToUse);
                 postConfigure(entityManagerFactory);
@@ -565,7 +668,7 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
             scanManagedClasses(configuration);
 
             preConfigure(configuration);
-            applyHibernateClassLoaderIfNeeded(configuration);
+            applyProviderEnhancements(configuration);
             configureAuditing();
 
             entityManagerFactory = configuration.createEntityManagerFactory();
@@ -651,27 +754,43 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
         return null;
     }
 
-    private void applyHibernateClassLoaderIfNeeded(@NonNull PersistenceConfiguration configuration) {
-        if (!autoConfigureHibernateClassLoader ||
-                configuration.properties().containsKey(HIBERNATE_CLASSLOADERS)) {
-            return;
-        }
-        if (isHibernateProvider(configuration.provider())) {
-            ClassLoader classLoader = getActivityContext().getClassLoader();
-            if (classLoader != null) {
-                configuration.property(HIBERNATE_CLASSLOADERS, classLoader);
-            }
+    private void applyProviderEnhancements(@NonNull PersistenceConfiguration configuration) {
+        Map<String, Object> extraProps = new HashMap<>();
+        applyProviderEnhancements(configuration.provider(), configuration.properties(), extraProps);
+        if (!extraProps.isEmpty()) {
+            configuration.properties(extraProps);
         }
     }
 
-    private void applyHibernateClassLoaderIfNeeded(String explicitProvider, @NonNull Map<String, Object> properties) {
-        if (!autoConfigureHibernateClassLoader || properties.containsKey(HIBERNATE_CLASSLOADERS)) {
-            return;
-        }
+    private void applyProviderEnhancements(String explicitProvider, @NonNull Map<String, Object> properties) {
+        applyProviderEnhancements(explicitProvider, properties, properties);
+    }
+
+    private void applyProviderEnhancements(String explicitProvider,
+                                           @NonNull Map<String, Object> existingProps,
+                                           @NonNull Map<String, Object> targetProps) {
+        ClassLoader classLoader = getActivityContext().getClassLoader();
         if (isHibernateProvider(explicitProvider)) {
-            ClassLoader classLoader = getActivityContext().getClassLoader();
-            if (classLoader != null) {
-                properties.put(HIBERNATE_CLASSLOADERS, classLoader);
+            if (autoConfigureHibernateClassLoader &&
+                    !existingProps.containsKey(HIBERNATE_CLASSLOADERS) &&
+                    classLoader != null) {
+                targetProps.put(HIBERNATE_CLASSLOADERS, classLoader);
+            }
+            if (useTenantContext && !existingProps.containsKey(HIBERNATE_TENANT_RESOLVER)) {
+                Object resolver = TenantContext.createHibernateTenantIdentifierResolver(defaultTenant, classLoader);
+                if (resolver != null) {
+                    targetProps.put(HIBERNATE_TENANT_RESOLVER, resolver);
+                }
+            }
+            if (queryMonitorEnabled && !existingProps.containsKey(HIBERNATE_STATEMENT_INSPECTOR)) {
+                Object inspector = JpaQueryMonitor.createHibernateStatementInspector(classLoader);
+                if (inspector != null) {
+                    targetProps.put(HIBERNATE_STATEMENT_INSPECTOR, inspector);
+                }
+            }
+        } else if (isEclipseLinkProvider(explicitProvider)) {
+            if (queryMonitorEnabled && !existingProps.containsKey(ECLIPSELINK_SESSION_EVENT_LISTENER)) {
+                targetProps.put(ECLIPSELINK_SESSION_EVENT_LISTENER, EclipseLinkQueryMonitorListener.class.getName());
             }
         }
     }
@@ -686,6 +805,18 @@ public class EntityManagerFactoryBean extends InstantActivitySupport
         ClassLoader classLoader = getActivityContext().getClassLoader();
         return (ClassUtils.isPresent(HIBERNATE_PROVIDER, classLoader) &&
                 !ClassUtils.isPresent(ECLIPSELINK_PROVIDER, classLoader));
+    }
+
+    private boolean isEclipseLinkProvider(String providerName) {
+        if (ECLIPSELINK_PROVIDER.equals(providerName)) {
+            return true;
+        }
+        if (providerName != null) {
+            return false;
+        }
+        ClassLoader classLoader = getActivityContext().getClassLoader();
+        return (ClassUtils.isPresent(ECLIPSELINK_PROVIDER, classLoader) &&
+                !ClassUtils.isPresent(HIBERNATE_PROVIDER, classLoader));
     }
 
     /**

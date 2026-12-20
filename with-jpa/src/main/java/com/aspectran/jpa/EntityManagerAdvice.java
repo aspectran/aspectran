@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Advice bean that manages the lifecycle of a JPA {@link EntityManager}.
@@ -49,7 +50,9 @@ public class EntityManagerAdvice {
 
     private static final String JAKARTA_QUERY_TIMEOUT = "jakarta.persistence.query.timeout";
 
-    private final EntityManagerFactory entityManagerFactory;
+    private final Supplier<EntityManagerFactory> entityManagerFactorySupplier;
+
+    private EntityManagerFactory entityManagerFactory;
 
     private EntityManager entityManager;
 
@@ -74,7 +77,19 @@ public class EntityManagerAdvice {
      * @param entityManagerFactory the factory to be used for creating {@link EntityManager} instances
      */
     public EntityManagerAdvice(EntityManagerFactory entityManagerFactory) {
+        Assert.notNull(entityManagerFactory, "entityManagerFactory must not be null");
         this.entityManagerFactory = entityManagerFactory;
+        this.entityManagerFactorySupplier = null;
+    }
+
+    /**
+     * Creates a new {@code EntityManagerAdvice} with a lazy {@link EntityManagerFactory} supplier.
+     * The supplier is invoked only when an {@link EntityManager} or factory is first needed.
+     * @param entityManagerFactorySupplier the supplier resolving the target {@link EntityManagerFactory}
+     */
+    public EntityManagerAdvice(Supplier<EntityManagerFactory> entityManagerFactorySupplier) {
+        Assert.notNull(entityManagerFactorySupplier, "entityManagerFactorySupplier must not be null");
+        this.entityManagerFactorySupplier = entityManagerFactorySupplier;
     }
 
     /**
@@ -128,10 +143,15 @@ public class EntityManagerAdvice {
     }
 
     /**
-     * Returns the {@link EntityManagerFactory} used by this advice.
+     * Returns the {@link EntityManagerFactory} used by this advice, resolving it
+     * lazily if a supplier was provided.
      * @return the EntityManagerFactory
      */
     public EntityManagerFactory getEntityManagerFactory() {
+        if (entityManagerFactory == null && entityManagerFactorySupplier != null) {
+            entityManagerFactory = entityManagerFactorySupplier.get();
+            Assert.state(entityManagerFactory != null, "EntityManagerFactory supplier returned null");
+        }
         return entityManagerFactory;
     }
 
@@ -176,7 +196,7 @@ public class EntityManagerAdvice {
 
     private void doOpen() {
         if (entityManager == null) {
-            entityManager = entityManagerFactory.createEntityManager();
+            entityManager = getEntityManagerFactory().createEntityManager();
             if (readOnly) {
                 entityManager.setFlushMode(FlushModeType.COMMIT);
             }

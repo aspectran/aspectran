@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Helper class that dynamically registers an Aspectran {@link com.aspectran.core.context.rule.AspectRule} for
@@ -61,6 +62,8 @@ public class EntityManagerAdviceRegister {
     private String txAspectId;
 
     private String entityManagerFactoryBeanId;
+
+    private Function<Activity, EntityManagerFactory> entityManagerFactoryResolver;
 
     private String targetBeanId;
 
@@ -94,6 +97,15 @@ public class EntityManagerAdviceRegister {
      */
     public void setEntityManagerFactoryBeanId(String entityManagerFactoryBeanId) {
         this.entityManagerFactoryBeanId = entityManagerFactoryBeanId;
+    }
+
+    /**
+     * Sets a dynamic resolver function that selects the {@link EntityManagerFactory}
+     * per {@link Activity} (for example, for multi-datasource or replica pool routing).
+     * @param entityManagerFactoryResolver the resolver function
+     */
+    public void setEntityManagerFactoryResolver(Function<Activity, EntityManagerFactory> entityManagerFactoryResolver) {
+        this.entityManagerFactoryResolver = entityManagerFactoryResolver;
     }
 
     /**
@@ -145,19 +157,24 @@ public class EntityManagerAdviceRegister {
                     txAspectId + "'");
         }
 
-        EntityManagerFactory entityManagerFactory;
-        try {
-            entityManagerFactory = activityContext.getBeanRegistry().getBean(EntityManagerFactory.class, entityManagerFactoryBeanId);
-        } catch (NoSuchBeanException e) {
-            if (entityManagerFactoryBeanId != null) {
-                throw new IllegalStateException("Cannot resolve EntityManagerFactory with bean id '"
-                        + entityManagerFactoryBeanId + "'", e);
-            } else {
-                throw new IllegalStateException("No EntityManagerFactory bean found", e);
+        EntityManagerFactory staticEntityManagerFactory;
+        if (entityManagerFactoryResolver == null) {
+            try {
+                staticEntityManagerFactory = activityContext.getBeanRegistry()
+                        .getBean(EntityManagerFactory.class, entityManagerFactoryBeanId);
+            } catch (NoSuchBeanException e) {
+                if (entityManagerFactoryBeanId != null) {
+                    throw new IllegalStateException("Cannot resolve EntityManagerFactory with bean id '"
+                            + entityManagerFactoryBeanId + "'", e);
+                } else {
+                    throw new IllegalStateException("No EntityManagerFactory bean found", e);
+                }
+            } catch (NoUniqueBeanException e) {
+                throw new IllegalStateException("No unique EntityManagerFactory bean found; " +
+                        "If multiple EntityManagerFactory beans are defined, please specify an entityManagerFactoryBeanId", e);
             }
-        } catch (NoUniqueBeanException e) {
-            throw new IllegalStateException("No unique EntityManagerFactory bean found; " +
-                    "If multiple EntityManagerFactory beans are defined, please specify an entityManagerFactoryBeanId", e);
+        } else {
+            staticEntityManagerFactory = null;
         }
 
         AspectRule aspectRule = new AspectRule();
@@ -201,13 +218,17 @@ public class EntityManagerAdviceRegister {
         adviceDesc.appendForce("readOnly", readOnly);
         if (entityManagerFactoryBeanId != null) {
             adviceDesc.append("entityManagerFactoryBeanId", entityManagerFactoryBeanId);
+        } else if (entityManagerFactoryResolver != null) {
+            adviceDesc.append("routing", "dynamic");
         }
 
         AdviceRule beforeAdviceRule = aspectRule.newBeforeAdviceRule();
         beforeAdviceRule.setAdviceAction(new Executable() {
             @Override
             public Object execute(Activity activity) {
-                EntityManagerAdvice entityManagerAdvice = new EntityManagerAdvice(entityManagerFactory);
+                EntityManagerAdvice entityManagerAdvice = (entityManagerFactoryResolver != null ?
+                        new EntityManagerAdvice(() -> entityManagerFactoryResolver.apply(activity)) :
+                        new EntityManagerAdvice(staticEntityManagerFactory));
                 if (readOnly) {
                     entityManagerAdvice.setReadOnly(true);
                 }
