@@ -32,7 +32,7 @@ import java.util.function.LongSupplier;
 public class Page<T> extends Slice<T> {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 243625152668885453L;
 
     private final long totalElements;
 

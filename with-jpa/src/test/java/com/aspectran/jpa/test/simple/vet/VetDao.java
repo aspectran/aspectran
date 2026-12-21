@@ -17,10 +17,11 @@ package com.aspectran.jpa.test.simple.vet;
 
 import com.aspectran.core.component.bean.annotation.Autowired;
 import com.aspectran.core.component.bean.annotation.Component;
+import com.aspectran.jpa.querydsl.support.QuerydslPagingSupport;
+import com.aspectran.jpa.repository.PageQuery;
 import com.aspectran.jpa.test.common.model.QVet;
 import com.aspectran.jpa.test.common.model.Vet;
-import com.aspectran.jpa.test.common.pagination.PageInfo;
-import com.querydsl.core.Fetchable;
+import com.querydsl.jpa.JPQLQuery;
 import org.jspecify.annotations.NonNull;
 
 import java.util.List;
@@ -39,20 +40,11 @@ public class VetDao {
         return entityQuery.find(Vet.class, id);
     }
 
-    public List<Vet> findAll(@NonNull PageInfo pageInfo) {
+    public List<Vet> findAll(@NonNull PageQuery pageQuery) {
         QVet vet = QVet.vet;
-        List<Vet> listVets = entityQuery
-                .selectFrom(vet)
-                .offset(pageInfo.getOffset())
-                .limit(pageInfo.getSize())
-                .fetch();
-
-        Fetchable<Long> countQuery = entityQuery
-                .select(vet.count())
-                .from(vet);
-
-        pageInfo.setTotalElements(listVets.size(), countQuery::fetchOne);
-        return listVets;
+        JPQLQuery<Vet> contentQuery = entityQuery.selectFrom(vet);
+        JPQLQuery<Long> countQuery = entityQuery.select(vet.count()).from(vet);
+        return QuerydslPagingSupport.fetch(contentQuery, countQuery, pageQuery);
     }
 
 }

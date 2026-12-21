@@ -36,7 +36,7 @@ import java.util.function.Function;
 public class Slice<T> implements Iterable<T>, Serializable {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = -3512148512135583727L;
 
     private final List<T> content;
 

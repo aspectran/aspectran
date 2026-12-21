@@ -21,8 +21,8 @@ import com.aspectran.core.component.bean.annotation.Component;
 import com.aspectran.core.component.bean.annotation.Request;
 import com.aspectran.core.component.bean.annotation.Transform;
 import com.aspectran.core.context.rule.type.FormatType;
+import com.aspectran.jpa.repository.PageQuery;
 import com.aspectran.jpa.test.common.model.Vet;
-import com.aspectran.jpa.test.common.pagination.PageInfo;
 
 import java.util.List;
 
@@ -42,8 +42,8 @@ public class VetAction {
     @Request("/vetList")
     @Transform(FormatType.JSON)
     public List<Vet> vetList(Translet translet) {
-        PageInfo pageInfo = PageInfo.of(translet);
-        return vetDao.findAll(pageInfo);
+        PageQuery pageQuery = PageQuery.of(translet, 5);
+        return vetDao.findAll(pageQuery);
     }
 
 }

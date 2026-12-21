@@ -229,6 +229,19 @@ public abstract class AbstractJpaRepository<T, ID> {
     }
 
     /**
+     * Returns a list of entities meeting the paging restriction provided in {@link PageQuery},
+     * updating {@link PageQuery#getTotalElements()} and {@link PageQuery#getTotalPages()}.
+     * @param pageQuery the one-based pagination query context
+     * @return the fetched list of entities for the requested page
+     */
+    public List<T> findAll(@NonNull PageQuery pageQuery) {
+        Assert.notNull(pageQuery, "pageQuery must not be null");
+        Page<T> page = findAll(pageQuery.toPageable());
+        pageQuery.setTotalElements(page.getTotalElements());
+        return page.getContent();
+    }
+
+    /**
      * Returns the total number of entities.
      * @return the entity count
      */

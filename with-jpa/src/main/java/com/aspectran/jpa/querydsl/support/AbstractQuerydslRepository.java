@@ -18,6 +18,7 @@ package com.aspectran.jpa.querydsl.support;
 import com.aspectran.jpa.querydsl.EntityQuery;
 import com.aspectran.jpa.repository.AbstractJpaRepository;
 import com.aspectran.jpa.repository.Page;
+import com.aspectran.jpa.repository.PageQuery;
 import com.aspectran.jpa.repository.Pageable;
 import com.aspectran.jpa.repository.Slice;
 import com.aspectran.jpa.repository.Sort;
@@ -167,6 +168,41 @@ public abstract class AbstractQuerydslRepository<T, ID> extends AbstractJpaRepos
             countQuery.where(predicate);
         }
         return QuerydslPagingSupport.fetchPage(contentQuery, countQuery, pageable, sortMappings);
+    }
+
+    /**
+     * Finds a list of entities matching the given predicate and {@link PageQuery},
+     * updating {@link PageQuery#getTotalElements()} and {@link PageQuery#getTotalPages()}.
+     * @param predicate the predicate (may be {@code null})
+     * @param pageQuery the one-based pagination query context
+     * @param allowedSortProperties optional allowlist of permitted sort property names
+     * @return the fetched list of matching entities
+     */
+    public List<T> findAll(@Nullable Predicate predicate,
+                           @NonNull PageQuery pageQuery,
+                           String... allowedSortProperties) {
+        Assert.notNull(pageQuery, "pageQuery must not be null");
+        Page<T> page = findAll(predicate, pageQuery.toPageable(), allowedSortProperties);
+        pageQuery.setTotalElements(page.getTotalElements());
+        return page.getContent();
+    }
+
+    /**
+     * Finds a list of entities matching the given predicate and {@link PageQuery}
+     * with explicit sort mappings, updating {@link PageQuery#getTotalElements()} and
+     * {@link PageQuery#getTotalPages()}.
+     * @param predicate the predicate (may be {@code null})
+     * @param pageQuery the one-based pagination query context
+     * @param sortMappings mapping from property names to Querydsl sort expressions
+     * @return the fetched list of matching entities
+     */
+    public List<T> findAll(@Nullable Predicate predicate,
+                           @NonNull PageQuery pageQuery,
+                           @NonNull Map<String, ? extends ComparableExpressionBase<?>> sortMappings) {
+        Assert.notNull(pageQuery, "pageQuery must not be null");
+        Page<T> page = findAll(predicate, pageQuery.toPageable(), sortMappings);
+        pageQuery.setTotalElements(page.getTotalElements());
+        return page.getContent();
     }
 
     /**

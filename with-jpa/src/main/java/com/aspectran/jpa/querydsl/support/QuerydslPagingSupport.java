@@ -16,6 +16,7 @@
 package com.aspectran.jpa.querydsl.support;
 
 import com.aspectran.jpa.repository.Page;
+import com.aspectran.jpa.repository.PageQuery;
 import com.aspectran.jpa.repository.Pageable;
 import com.aspectran.jpa.repository.Slice;
 import com.aspectran.utils.Assert;
@@ -100,6 +101,70 @@ public final class QuerydslPagingSupport {
             @NonNull Map<String, ? extends ComparableExpressionBase<?>> sortMappings) {
         QuerydslSortSupport.applySort(contentQuery, pageable.getSort(), sortMappings);
         return fetchPage(contentQuery, countQuery, pageable);
+    }
+
+    /**
+     * Executes the paginated Querydsl query for {@link PageQuery}, updates
+     * {@link PageQuery#getTotalElements()} and {@link PageQuery#getTotalPages()},
+     * and returns the fetched list.
+     * @param <T> the element type
+     * @param contentQuery the query fetching page elements
+     * @param countQuery the query counting total elements
+     * @param pageQuery the one-based pagination query context
+     * @return the fetched list of elements
+     */
+    public static <T> List<T> fetch(
+            @NonNull JPQLQuery<T> contentQuery,
+            @NonNull JPQLQuery<Long> countQuery,
+            @NonNull PageQuery pageQuery) {
+        Assert.notNull(pageQuery, "pageQuery must not be null");
+        Page<T> page = fetchPage(contentQuery, countQuery, pageQuery.toPageable());
+        pageQuery.setTotalElements(page.getTotalElements());
+        return page.getContent();
+    }
+
+    /**
+     * Applies sorting against {@code root} (validated against optional {@code allowedSortProperties}),
+     * executes the paginated query for {@link PageQuery}, and updates its total metadata.
+     * @param <T> the element type
+     * @param contentQuery the query fetching page elements
+     * @param countQuery the query counting total elements
+     * @param pageQuery the one-based pagination query context
+     * @param root the root {@link EntityPath}
+     * @param allowedSortProperties optional allowlist of sortable property names
+     * @return the fetched list of elements
+     */
+    public static <T> List<T> fetch(
+            @NonNull JPQLQuery<T> contentQuery,
+            @NonNull JPQLQuery<Long> countQuery,
+            @NonNull PageQuery pageQuery,
+            @NonNull EntityPath<?> root,
+            String... allowedSortProperties) {
+        Assert.notNull(pageQuery, "pageQuery must not be null");
+        Page<T> page = fetchPage(contentQuery, countQuery, pageQuery.toPageable(), root, allowedSortProperties);
+        pageQuery.setTotalElements(page.getTotalElements());
+        return page.getContent();
+    }
+
+    /**
+     * Applies sorting via explicit {@code sortMappings}, executes the paginated query
+     * for {@link PageQuery}, and updates its total metadata.
+     * @param <T> the element type
+     * @param contentQuery the query fetching page elements
+     * @param countQuery the query counting total elements
+     * @param pageQuery the one-based pagination query context
+     * @param sortMappings mapping from property names to Querydsl sort expressions
+     * @return the fetched list of elements
+     */
+    public static <T> List<T> fetch(
+            @NonNull JPQLQuery<T> contentQuery,
+            @NonNull JPQLQuery<Long> countQuery,
+            @NonNull PageQuery pageQuery,
+            @NonNull Map<String, ? extends ComparableExpressionBase<?>> sortMappings) {
+        Assert.notNull(pageQuery, "pageQuery must not be null");
+        Page<T> page = fetchPage(contentQuery, countQuery, pageQuery.toPageable(), sortMappings);
+        pageQuery.setTotalElements(page.getTotalElements());
+        return page.getContent();
     }
 
     /**

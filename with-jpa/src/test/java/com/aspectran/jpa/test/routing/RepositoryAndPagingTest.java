@@ -16,10 +16,12 @@
 package com.aspectran.jpa.test.routing;
 
 import com.aspectran.core.activity.ActivityPerformException;
+import com.aspectran.core.activity.Translet;
 import com.aspectran.jpa.querydsl.EntityQuery;
 import com.aspectran.jpa.querydsl.support.AbstractQuerydslRepository;
 import com.aspectran.jpa.repository.AbstractJpaRepository;
 import com.aspectran.jpa.repository.Page;
+import com.aspectran.jpa.repository.PageQuery;
 import com.aspectran.jpa.repository.PageRequest;
 import com.aspectran.jpa.repository.Slice;
 import com.aspectran.jpa.repository.Sort;
@@ -33,6 +35,8 @@ import jakarta.persistence.EntityManager;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -156,7 +160,66 @@ class RepositoryAndPagingTest {
             // 5. Predicate count & exists
             assertTrue(repo.exists(QVet.vet.lastName.isNotNull()));
             assertTrue(repo.count(QVet.vet.lastName.isNotNull()) >= 6);
+
+            // 6. One-based PageQuery on AbstractQuerydslRepository
+            PageQuery pageQuery = PageQuery.of(1, 3)
+                    .withSort(Sort.by(Sort.Order.asc("lastName")));
+            List<Vet> vets = repo.findAll(null, pageQuery, "lastName", "firstName");
+            assertEquals(3, vets.size());
+            assertTrue(pageQuery.getTotalElements() >= 6);
+            assertTrue(pageQuery.getTotalPages() >= 2);
+            assertTrue(pageQuery.hasNextPage());
         });
+    }
+
+    @Test
+    void testPageQueryHelperAndTransletParsing() {
+        Translet translet = (Translet) Proxy.newProxyInstance(
+                Translet.class.getClassLoader(),
+                new Class<?>[] { Translet.class },
+                (proxy, method, args) -> {
+                    if ("getParameter".equals(method.getName()) && args != null && args.length == 1) {
+                        return switch ((String) args[0]) {
+                            case "page" -> "2";
+                            case "size" -> "5";
+                            default -> null;
+                        };
+                    }
+                    return null;
+                });
+
+        PageQuery pageQuery = PageQuery.of(translet, 10)
+                .withParam("lastName", "Carter")
+                .withSort(Sort.by(Sort.Direction.ASC, "lastName"));
+
+        assertEquals(2, pageQuery.getNumber());
+        assertEquals(5, pageQuery.getSize());
+        assertEquals(5L, pageQuery.getOffset());
+        assertEquals("Carter", pageQuery.getParams().get("lastName"));
+
+        AtomicInteger countCalls = new AtomicInteger(0);
+        List<String> partial = pageQuery.fetch(
+                pq -> List.of("v6", "v7"),
+                () -> {
+                    countCalls.incrementAndGet();
+                    return 99L;
+                });
+        assertEquals(2, partial.size());
+        assertEquals(0, countCalls.get());
+        assertEquals(7L, pageQuery.getTotalElements());
+        assertEquals(2, pageQuery.getTotalPages());
+        assertTrue(pageQuery.isLastPage());
+
+        List<String> emptyPage2 = pageQuery.fetch(
+                pq -> Collections.emptyList(),
+                () -> {
+                    countCalls.incrementAndGet();
+                    return 5L;
+                });
+        assertTrue(emptyPage2.isEmpty());
+        assertEquals(1, countCalls.get());
+        assertEquals(5L, pageQuery.getTotalElements());
+        assertEquals(1, pageQuery.getTotalPages());
     }
 
     private static class VetJpaRepository extends AbstractJpaRepository<Vet, Integer> {
