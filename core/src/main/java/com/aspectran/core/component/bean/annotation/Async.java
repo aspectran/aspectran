@@ -25,6 +25,20 @@ import java.lang.annotation.Target;
 
 /**
  * Annotation that marks a method as a candidate for asynchronous execution.
+ * <p>Methods annotated with {@code @Async} are executed in a background thread managed
+ * by an {@link AsyncTaskExecutor} and must declare either a {@code void} or
+ * {@link java.util.concurrent.Future} return type.</p>
+ *
+ * <p>During asynchronous execution, the worker thread runs inside a
+ * {@link com.aspectran.core.activity.ProxyActivity}. When invoked from an active
+ * {@link com.aspectran.core.activity.Activity}, thread-safe context elements such as
+ * {@code ActivityData}, {@code SessionAdapter} (and thus {@code SESSION}-scoped beans),
+ * {@code LocaleResolver}, context paths, and settings are delegated to the worker
+ * thread. However, {@code RequestAdapter} and {@code REQUEST}-scoped beans are
+ * intentionally not shared because request-scoped resources may be destroyed or
+ * recycled when the originating request completes; attempting to access a
+ * {@code REQUEST}-scoped bean inside an {@code @Async} method throws
+ * {@link com.aspectran.core.component.bean.UnsupportedBeanScopeException}.</p>
  *
  * <p>Created: 2024. 8. 24.</p>
  */

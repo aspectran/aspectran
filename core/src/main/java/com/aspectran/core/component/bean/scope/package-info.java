@@ -16,5 +16,11 @@
 /**
  * Provides bean scoping mechanisms and implementations (such as Singleton, Request,
  * and Session scopes) for managing the lifecycle and storage of scoped bean instances.
+ * <p>Thread-safe scopes ({@link com.aspectran.core.component.bean.scope.SingletonScope} and
+ * {@link com.aspectran.core.component.bean.scope.SessionScope}) implement
+ * {@link com.aspectran.core.component.bean.scope.ConcurrentScope} via
+ * {@link com.aspectran.core.component.bean.scope.AbstractConcurrentScope}, offering lock-free
+ * fast-path reads for published beans and per-bean creation locks with cross-thread
+ * deadlock detection.</p>
  */
 package com.aspectran.core.component.bean.scope;
