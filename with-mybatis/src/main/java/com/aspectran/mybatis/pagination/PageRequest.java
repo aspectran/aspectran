@@ -28,7 +28,7 @@ import java.util.Objects;
 public final class PageRequest implements Pageable, Serializable {
 
     @Serial
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 7800278498390743791L;
 
     private final int pageNumber;
 

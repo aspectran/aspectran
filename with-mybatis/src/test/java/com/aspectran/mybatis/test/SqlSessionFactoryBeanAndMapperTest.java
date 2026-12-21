@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @AspectranTest
@@ -80,7 +81,7 @@ class SqlSessionFactoryBeanAndMapperTest {
             factoryBean.setDataSource(dataSource);
             factoryBean.setEnvironmentId("audit-env");
             factoryBean.setTypeAliasesPackage("com.aspectran.mybatis.test.audited");
-            factoryBean.setMapperLocations("classpath*:com/aspectran/mybatis/test/mappers/**/*.xml");
+            factoryBean.setMapperLocations("classpath:com/aspectran/mybatis/test/mappers/**/*.xml");
             factoryBean.setAuditorAware(auditorAware);
             factoryBean.setDateTimeProvider(dateTimeProvider);
             factoryBean.initialize();
@@ -158,8 +159,8 @@ class SqlSessionFactoryBeanAndMapperTest {
 
         assertNotNull(record.getCreatedAt());
         assertEquals("system-batch", record.getCreatedBy());
-        assertEquals(null, record.getUpdatedAt());
-        assertEquals(null, record.getUpdatedBy());
+        assertNull(record.getUpdatedAt());
+        assertNull(record.getUpdatedBy());
 
         handler.markModified(record);
         assertNotNull(record.getUpdatedAt());

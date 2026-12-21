@@ -85,8 +85,6 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
 
     private static final Logger logger = LoggerFactory.getLogger(SqlSessionFactoryBean.class);
 
-    private static final String CLASSPATH_ALL_URL_PREFIX = "classpath*:";
-
     private ActivityContext activityContext;
 
     private ApplicationAdapter applicationAdapter;
@@ -214,8 +212,8 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
     }
 
     /**
-     * Sets locations of MyBatis mapper XML files (supports {@code classpath:},
-     * {@code classpath*:}, and Ant-style wildcards such as {@code *}, {@code **}).
+     * Sets locations of MyBatis mapper XML files (supports {@code classpath:}
+     * and Ant-style wildcards such as {@code *}, {@code **}).
      * @param mapperLocations the mapper XML location patterns
      */
     public void setMapperLocations(String... mapperLocations) {
@@ -384,9 +382,6 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
 
     @NonNull
     private InputStream openResourceStream(@NonNull String location) throws IOException {
-        if (location.startsWith(CLASSPATH_ALL_URL_PREFIX)) {
-            return ResourceUtils.getResourceAsStream(location.substring(CLASSPATH_ALL_URL_PREFIX.length()), resolveClassLoader());
-        }
         if (location.startsWith(CLASSPATH_URL_PREFIX)) {
             return ResourceUtils.getResourceAsStream(location.substring(CLASSPATH_URL_PREFIX.length()), resolveClassLoader());
         }
@@ -598,7 +593,7 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
             if (location == null || location.isEmpty()) {
                 continue;
             }
-            if (!containsWildcard(location)) {
+            if (!WildcardPattern.hasWildcards(location)) {
                 if (parsedResources.add(location)) {
                     try (InputStream is = openResourceStream(location)) {
                         XMLMapperBuilder builder = new XMLMapperBuilder(
@@ -611,10 +606,8 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
                 continue;
             }
 
-            if (location.startsWith(CLASSPATH_ALL_URL_PREFIX) || location.startsWith(CLASSPATH_URL_PREFIX)) {
-                String pathPattern = location.startsWith(CLASSPATH_ALL_URL_PREFIX) ?
-                        location.substring(CLASSPATH_ALL_URL_PREFIX.length()) :
-                        location.substring(CLASSPATH_URL_PREFIX.length());
+            if (location.startsWith(CLASSPATH_URL_PREFIX)) {
+                String pathPattern = location.substring(CLASSPATH_URL_PREFIX.length());
                 if (pathPattern.startsWith("/")) {
                     pathPattern = pathPattern.substring(1);
                 }
@@ -724,16 +717,8 @@ public class SqlSessionFactoryBean implements ActivityContextAware, ApplicationA
         }
     }
 
-    private static boolean containsWildcard(@NonNull String location) {
-        return (location.indexOf('*') >= 0 || location.indexOf('?') >= 0);
-    }
-
     private static @NonNull String determineRootDir(@NonNull String pattern) {
-        int wildcardPos = pattern.indexOf('*');
-        int qPos = pattern.indexOf('?');
-        if (qPos >= 0 && (wildcardPos < 0 || qPos < wildcardPos)) {
-            wildcardPos = qPos;
-        }
+        int wildcardPos = WildcardPattern.indexOfWildcard(pattern);
         if (wildcardPos < 0) {
             return pattern;
         }

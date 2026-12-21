@@ -15,15 +15,19 @@
  */
 package com.aspectran.mybatis.test;
 
+import com.aspectran.core.activity.Translet;
 import com.aspectran.mybatis.pagination.MyBatisPageSupport;
 import com.aspectran.mybatis.pagination.MyBatisSortSupport;
 import com.aspectran.mybatis.pagination.Page;
+import com.aspectran.mybatis.pagination.PageQuery;
 import com.aspectran.mybatis.pagination.PageRequest;
 import com.aspectran.mybatis.pagination.Pageable;
 import com.aspectran.mybatis.pagination.Slice;
 import com.aspectran.mybatis.pagination.Sort;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -112,6 +116,81 @@ class MyBatisPaginationAndSortTest {
         Map<String, Object> unpagedParams = new HashMap<>();
         MyBatisPageSupport.applyPaginationParameters(unpagedParams, PageRequest.unpaged());
         assertNull(unpagedParams.get("orderByClause"));
+    }
+
+    @Test
+    void testPageQueryHelperAndTransletParsing() {
+        Translet translet = (Translet) Proxy.newProxyInstance(
+                Translet.class.getClassLoader(),
+                new Class<?>[] { Translet.class },
+                (proxy, method, args) -> {
+                    if ("getParameter".equals(method.getName()) && args != null && args.length == 1) {
+                        return switch ((String) args[0]) {
+                            case "page" -> "2";
+                            case "size" -> "10";
+                            default -> null;
+                        };
+                    }
+                    return null;
+                });
+
+        PageQuery pageQuery = PageQuery.of(translet, 5)
+                .withParam("username", "j2ee")
+                .withSort(Sort.by(Sort.Direction.DESC, "orderDate"), Map.of("orderDate", "ORDERDATE"));
+
+        assertEquals(2, pageQuery.getNumber());
+        assertEquals(10, pageQuery.getSize());
+        assertEquals(10, pageQuery.getLimit());
+        assertEquals(11, pageQuery.getSliceLimit());
+        assertEquals(10L, pageQuery.getOffset());
+        assertEquals("j2ee", pageQuery.getParams().get("username"));
+        assertEquals("ORDERDATE DESC", pageQuery.getOrderByClause());
+        assertFalse(pageQuery.isFirstPage());
+        assertTrue(pageQuery.hasPreviousPage());
+
+        // Partial second page skips count query
+        AtomicInteger countCalls = new AtomicInteger();
+        List<String> partialRows = pageQuery.fetch(
+                pq -> List.of("o11", "o12"),
+                () -> {
+                    countCalls.incrementAndGet();
+                    return 99L;
+                });
+        assertEquals(2, partialRows.size());
+        assertEquals(0, countCalls.get());
+        assertEquals(12L, pageQuery.getTotalElements());
+        assertEquals(2, pageQuery.getTotalPages());
+        assertTrue(pageQuery.isLastPage());
+        assertFalse(pageQuery.hasNextPage());
+
+        // Empty non-first page still invokes count query so totalElements stays accurate
+        List<String> emptyPage2 = pageQuery.fetch(
+                pq -> Collections.emptyList(),
+                () -> {
+                    countCalls.incrementAndGet();
+                    return 10L;
+                });
+        assertTrue(emptyPage2.isEmpty());
+        assertEquals(1, countCalls.get());
+        assertEquals(10L, pageQuery.getTotalElements());
+        assertEquals(1, pageQuery.getTotalPages());
+
+        // Interoperability with Pageable / Page
+        Pageable pageable = pageQuery.toPageable();
+        assertEquals(1, pageable.getPageNumber());
+        assertEquals(10, pageable.getPageSize());
+        Page<String> pageSnapshot = pageQuery.toPage(List.of("a", "b"));
+        assertEquals(1, pageSnapshot.getNumber());
+        assertEquals(10L, pageSnapshot.getTotalElements());
+
+        // Invalid Translet parameters fall back safely
+        Translet invalidTranslet = (Translet) Proxy.newProxyInstance(
+                Translet.class.getClassLoader(),
+                new Class<?>[] { Translet.class },
+                (proxy, method, args) -> ("getParameter".equals(method.getName()) ? "abc" : null));
+        PageQuery fallback = PageQuery.of(invalidTranslet, 15);
+        assertEquals(1, fallback.getNumber());
+        assertEquals(15, fallback.getSize());
     }
 
 }
