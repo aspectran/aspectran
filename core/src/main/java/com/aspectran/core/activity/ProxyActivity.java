@@ -67,11 +67,13 @@ public final class ProxyActivity extends AdviceActivity {
     }
 
     @Override
+    @Nullable
     public String getContextPath() {
         return (activity != null ? activity.getContextPath() : null);
     }
 
     @Override
+    @Nullable
     public String getEffectiveContextPath() {
         return (activity != null ? activity.getEffectiveContextPath() : null);
     }

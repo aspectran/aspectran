@@ -17,6 +17,7 @@ package com.aspectran.core.component.bean;
 
 import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.event.EventListenerRegistry;
+import com.aspectran.core.component.bean.scope.ConcurrentScope;
 import com.aspectran.core.component.bean.scope.RequestScope;
 import com.aspectran.core.component.bean.scope.Scope;
 import com.aspectran.core.component.bean.scope.SessionScope;
@@ -217,20 +218,20 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
      * @return the existing or newly created bean instance
      */
     private BeanInstance getScopedBeanFromScope(@NonNull Scope scope, BeanRule beanRule) {
-        if (scope instanceof SingletonScope singleton) {
-            BeanInstance instance = singleton.getBeanInstanceFast(beanRule);
+        if (scope instanceof ConcurrentScope concurrentScope) {
+            BeanInstance instance = concurrentScope.getBeanInstanceFast(beanRule);
             if (instance != null) {
                 return instance;
             }
-            ReentrantLock creationLock = singleton.lockForCreation(beanRule);
+            ReentrantLock creationLock = concurrentScope.lockForCreation(beanRule);
             try {
-                instance = singleton.getBeanInstanceFast(beanRule);
+                instance = concurrentScope.getBeanInstanceFast(beanRule);
                 if (instance != null) {
                     return instance;
                 }
-                instance = singleton.getBeanInstance(beanRule);
+                instance = concurrentScope.getBeanInstance(beanRule);
                 if (instance == null) {
-                    instance = createAndRegisterBean(singleton, beanRule);
+                    instance = createAndRegisterBean(concurrentScope, beanRule);
                 }
                 return instance;
             } finally {
@@ -306,8 +307,8 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
                 instance = BeanInstance.forProduct(bean);
                 scope.putBeanInstance(beanRule, instance);
             }
-            if (instance != null && scope instanceof SingletonScope singleton) {
-                singleton.publishBeanInstance(beanRule, instance);
+            if (instance != null && scope instanceof ConcurrentScope concurrentScope) {
+                concurrentScope.publishBeanInstance(beanRule, instance);
             }
             return instance;
         } finally {

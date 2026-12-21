@@ -279,6 +279,32 @@ class ScopeTest {
         assertEquals(List.of("destroyed:sessionBean"), destroyLog);
     }
 
+    @Test
+    void testSessionScopeFastLookupAndIndexCleanup() throws Exception {
+        SessionScope scope = new SessionScope();
+        BeanRule rule = new BeanRule();
+        rule.setId("sessionFastBean");
+        SampleBean bean = new SampleBean("sessionFastBean");
+        BeanInstance instance = BeanInstance.forProduct(bean);
+
+        // Before publishing, fast-path returns null
+        scope.putBeanInstance(rule, instance);
+        BeanRule duplicateRule = new BeanRule();
+        duplicateRule.setId("sessionFastBean");
+        assertNull(scope.getBeanInstanceFast(duplicateRule));
+
+        // Publish exposes the bean via canonical key matching across distinct BeanRule instances
+        scope.publishBeanInstance(rule, instance);
+        assertSame(instance, scope.getBeanInstanceFast(duplicateRule));
+
+        // Single-bean destroy removes entries from fast cache, index, and storage map
+        scope.destroy(bean);
+        assertNull(scope.getBeanInstanceFast(duplicateRule));
+        assertFalse(scope.containsBeanRule(duplicateRule));
+        assertNull(scope.getBeanInstance(duplicateRule));
+        assertEquals(List.of("destroyed:sessionFastBean"), destroyLog);
+    }
+
     private static class SampleBean implements DisposableBean {
         private final String name;
 

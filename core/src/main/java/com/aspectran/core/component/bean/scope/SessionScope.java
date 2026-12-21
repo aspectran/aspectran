@@ -23,25 +23,23 @@ import com.aspectran.core.context.rule.type.ScopeType;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.locks.ReadWriteLock;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * A {@link Scope} implementation that stores beans for the lifetime of a user session.
- * <p>This scope is thread-safe and uses a {@link ReadWriteLock} to manage
- * concurrent access. It implements {@link SessionBindingListener} to ensure
- * that all contained beans are destroyed when the session is invalidated.
- * The bean lookup mechanism is designed to work correctly across different
- * JVMs in a clustered environment by matching bean rules based on their
- * ID or class name.</p>
+ * <p>Inherits lock-free fast-path caching, per-bean creation locking with
+ * deadlock detection, and read/write storage locking from
+ * {@link AbstractConcurrentScope}. It implements {@link SessionBindingListener}
+ * to ensure that all contained beans are destroyed when the session is invalidated.
+ * The bean lookup mechanism matches bean rules in {@code O(1)} time by ID or
+ * class name so it works reliably across context reloads and clustered JVMs.</p>
  */
-public class SessionScope extends AbstractScope implements SessionBindingListener {
+public class SessionScope extends AbstractConcurrentScope implements SessionBindingListener {
 
     public static final String SESSION_SCOPE_ATTR_NAME = SessionScope.class.getName();
 
-    private final ReadWriteLock scopeLock = new ReentrantReadWriteLock();
+    private final Map<BeanRuleKey, BeanRule> beanRuleIndex = new HashMap<>();
 
     public SessionScope() {
     }
@@ -53,65 +51,58 @@ public class SessionScope extends AbstractScope implements SessionBindingListene
     }
 
     @Override
-    @NonNull
-    public ReadWriteLock getScopeLock() {
-        return scopeLock;
-    }
-
-    @Override
     public void valueUnbound(Session session, String name, Object value) {
         // Destroys all contained beans when unbound from a session.
         destroy();
     }
 
     @Override
+    @NonNull
+    protected BeanRuleKey resolveLookupKey(@NonNull BeanRule beanRule) {
+        String beanId = beanRule.getId();
+        if (beanId != null) {
+            return new BeanRuleKey(beanId, null);
+        } else {
+            return new BeanRuleKey(null, beanRule.getTargetBeanClassName());
+        }
+    }
+
+    @Override
     @Nullable
-    public BeanInstance getBeanInstance(@NonNull BeanRule beanRule) {
-        BeanInstance beanInstance = super.getBeanInstance(beanRule);
+    protected BeanInstance getBeanInstanceInternal(@NonNull BeanRule beanRule) {
+        BeanInstance beanInstance = super.getBeanInstanceInternal(beanRule);
         if (beanInstance == null) {
-            BeanRule matchingBeanRule = findMatchingBeanRule(beanRule);
+            BeanRule matchingBeanRule = beanRuleIndex.get(resolveLookupKey(beanRule));
             if (matchingBeanRule != null) {
-                beanInstance = super.getBeanInstance(matchingBeanRule);
+                beanInstance = super.getBeanInstanceInternal(matchingBeanRule);
             }
         }
         return beanInstance;
     }
 
     @Override
-    public void putBeanInstance(@NonNull BeanRule beanRule, @NonNull BeanInstance beanInstance) {
-        BeanRule matchingBeanRule = findMatchingBeanRule(beanRule);
-        if (matchingBeanRule == null) {
-            matchingBeanRule = beanRule;
-        }
-        super.putBeanInstance(matchingBeanRule, beanInstance);
+    protected void putBeanInstanceInternal(@NonNull BeanRule beanRule, @NonNull BeanInstance beanInstance) {
+        BeanRuleKey key = resolveLookupKey(beanRule);
+        BeanRule targetRule = beanRuleIndex.computeIfAbsent(key, k -> beanRule);
+        super.putBeanInstanceInternal(targetRule, beanInstance);
     }
 
     @Override
-    public boolean containsBeanRule(@NonNull BeanRule beanRule) {
-        return (findMatchingBeanRule(beanRule) != null);
+    protected boolean containsBeanRuleInternal(@NonNull BeanRule beanRule) {
+        return super.containsBeanRuleInternal(beanRule) || beanRuleIndex.containsKey(resolveLookupKey(beanRule));
     }
 
-    @Nullable
-    private BeanRule findMatchingBeanRule(@NonNull BeanRule beanRule) {
-        String beanId = beanRule.getId();
-        String beanClassName = (beanId == null ? beanRule.getTargetBeanClassName() : null);
+    @Override
+    protected void onBeanRemoved(@NonNull BeanRule beanRule) {
+        beanRuleIndex.remove(resolveLookupKey(beanRule));
+    }
 
-        for (Map.Entry<BeanRule, BeanInstance> entry : getScopedBeanInstances().entrySet()) {
-            BeanRule target = entry.getKey();
-            // If the bean rule to find has an ID, it must match the target's ID.
-            if (beanId != null) {
-                if (beanId.equals(target.getId())) {
-                    return target;
-                }
-            } else if (target.getId() == null) {
-                // If the bean rule to find has no ID, match by class name,
-                // but only against targets that also have no ID.
-                if (Objects.equals(beanClassName, target.getTargetBeanClassName())) {
-                    return target;
-                }
-            }
-        }
-        return null;
+    @Override
+    protected void onScopeCleared() {
+        beanRuleIndex.clear();
+    }
+
+    protected record BeanRuleKey(@Nullable String id, @Nullable String className) {
     }
 
 }
