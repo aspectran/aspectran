@@ -47,7 +47,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URLDecoder;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.aspectran.core.component.session.MaxSessionsExceededException.MAX_SESSIONS_EXCEEDED;
@@ -160,9 +159,7 @@ public class DefaultServletWebService extends AbstractServletWebService {
             }
         }
 
-        final AtomicReference<Thread> workerThreadRef = new AtomicReference<>();
-        final AtomicBoolean responseHandled = new AtomicBoolean(false);
-        final AtomicBoolean completed = new AtomicBoolean(false);
+        final AsyncState asyncState = new AsyncState();
 
         asyncContext.addListener(new AsyncListener() {
             @Override
@@ -172,56 +169,36 @@ public class DefaultServletWebService extends AbstractServletWebService {
 
             @Override
             public void onTimeout(AsyncEvent asyncEvent) {
-                if (activity.isStreaming() || !responseHandled.compareAndSet(false, true)) {
-                    return;
-                }
-                Long timeout = activity.getTimeout();
-                String msg = (timeout != null && timeout > 0L ?
-                        "Request execution timed out after " + timeout + " ms" :
-                        "Async execution timed out");
-                activity.markTimedOut(msg);
-                logger.warn("{}: {}", msg, activity.getFullRequestName());
-                Thread workerThread = workerThreadRef.get();
-                if (workerThread != null) {
-                    workerThread.interrupt();
-                }
-                try {
+                handleAsyncCallback(activity, asyncState, asyncEvent.getAsyncContext(), "on timeout", () -> {
+                    Long timeout = activity.getTimeout();
+                    String msg = (timeout != null && timeout > 0L ?
+                            "Request execution timed out after " + timeout + " ms" :
+                            "Async execution timed out");
+                    activity.markTimedOut(msg);
+                    logger.warn("{}: {}", msg, activity.getFullRequestName());
+                    asyncState.interruptWorker();
                     if (!activity.getResponse().isCommitted()) {
                         sendError(activity.getResponse(), HttpServletResponse.SC_GATEWAY_TIMEOUT, null);
                     }
-                } finally {
-                    if (completed.compareAndSet(false, true)) {
-                        completeAsyncContext(asyncEvent.getAsyncContext(), "on timeout");
-                    }
-                }
+                });
             }
 
             @Override
             public void onError(AsyncEvent asyncEvent) {
-                if (activity.isStreaming() || !responseHandled.compareAndSet(false, true)) {
-                    return;
-                }
-                Throwable t = asyncEvent.getThrowable();
-                if (t != null) {
-                    logger.error("Async error occurred while processing request: {}",
-                            activity.getFullRequestName(), t);
-                } else {
-                    logger.error("Async error occurred while processing request: {}",
-                            activity.getFullRequestName());
-                }
-                Thread workerThread = workerThreadRef.get();
-                if (workerThread != null) {
-                    workerThread.interrupt();
-                }
-                try {
+                handleAsyncCallback(activity, asyncState, asyncEvent.getAsyncContext(), "on error", () -> {
+                    Throwable t = asyncEvent.getThrowable();
+                    if (t != null) {
+                        logger.error("Async error occurred while processing request: {}",
+                                activity.getFullRequestName(), t);
+                    } else {
+                        logger.error("Async error occurred while processing request: {}",
+                                activity.getFullRequestName());
+                    }
+                    asyncState.interruptWorker();
                     if (!activity.getResponse().isCommitted()) {
                         sendError(activity.getResponse(), HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null);
                     }
-                } finally {
-                    if (completed.compareAndSet(false, true)) {
-                        completeAsyncContext(asyncEvent.getAsyncContext(), "on error");
-                    }
-                }
+                });
             }
 
             @Override
@@ -230,25 +207,56 @@ public class DefaultServletWebService extends AbstractServletWebService {
             }
         });
         asyncContext.start(() -> {
-            workerThreadRef.set(Thread.currentThread());
+            asyncState.workerThread.set(Thread.currentThread());
             try {
-                perform(activity, responseHandled);
+                perform(activity, asyncState);
             } finally {
-                workerThreadRef.set(null);
+                asyncState.workerThread.set(null);
                 Thread.interrupted();
                 if (!activity.isStreaming()) {
-                    responseHandled.set(true);
-                    if (completed.compareAndSet(false, true)) {
-                        completeAsyncContext(asyncContext, null);
+                    synchronized (asyncState.lock) {
+                        asyncState.responseHandled = true;
+                        if (!asyncState.callbackActive && !asyncState.completed) {
+                            if (completeAsyncContext(asyncContext, null)) {
+                                asyncState.completed = true;
+                            }
+                        }
                     }
                 }
             }
         });
     }
 
-    private void completeAsyncContext(@NonNull AsyncContext asyncContext, @Nullable String context) {
+    private void handleAsyncCallback(
+            @NonNull ServletWebActivity activity,
+            @NonNull AsyncState asyncState,
+            @NonNull AsyncContext asyncContext,
+            @NonNull String context,
+            @NonNull Runnable failureHandler) {
+        if (activity.isStreaming()) {
+            return;
+        }
+        synchronized (asyncState.lock) {
+            // Only the container callback thread may complete AsyncContext while
+            // onTimeout/onError is active; prevent the worker thread from racing on complete().
+            asyncState.callbackActive = true;
+            try {
+                if (!asyncState.responseHandled) {
+                    asyncState.responseHandled = true;
+                    failureHandler.run();
+                }
+            } finally {
+                if (!asyncState.completed && completeAsyncContext(asyncContext, context)) {
+                    asyncState.completed = true;
+                }
+            }
+        }
+    }
+
+    private boolean completeAsyncContext(@NonNull AsyncContext asyncContext, @Nullable String context) {
         try {
             asyncContext.complete();
+            return true;
         } catch (IllegalStateException e) {
             if (logger.isDebugEnabled()) {
                 if (context != null) {
@@ -257,6 +265,7 @@ public class DefaultServletWebService extends AbstractServletWebService {
                     logger.debug("AsyncContext already completed", e);
                 }
             }
+            return false;
         }
     }
 
@@ -264,19 +273,21 @@ public class DefaultServletWebService extends AbstractServletWebService {
         perform(activity, null);
     }
 
-    private void perform(@NonNull ServletWebActivity activity, @Nullable AtomicBoolean responseHandled) {
+    private void perform(@NonNull ServletWebActivity activity, @Nullable AsyncState asyncState) {
         ClassLoader origClassLoader = ThreadContextHelper.overrideClassLoader(getServiceClassLoader());
         try {
             activity.perform();
-            if (responseHandled != null && !activity.isStreaming()) {
-                responseHandled.compareAndSet(false, true);
+            if (asyncState != null && !activity.isStreaming()) {
+                synchronized (asyncState.lock) {
+                    asyncState.responseHandled = true;
+                }
             }
         } catch (ActivityTerminatedException e) {
             if (logger.isDebugEnabled()) {
                 logger.debug("Activity terminated: {}", e.getMessage());
             }
         } catch (Exception e) {
-            sendError(activity, e, responseHandled);
+            sendError(activity, e, asyncState);
         } finally {
             ThreadContextHelper.restoreClassLoader(origClassLoader);
         }
@@ -320,13 +331,24 @@ public class DefaultServletWebService extends AbstractServletWebService {
         sendError(activity, e, null);
     }
 
-    private void sendError(@NonNull ServletWebActivity activity, Exception e, @Nullable AtomicBoolean responseHandled) {
+    private void sendError(@NonNull ServletWebActivity activity, Exception e, @Nullable AsyncState asyncState) {
         if (activity.isTimedOut()) {
             return;
         }
-        if (responseHandled != null && !responseHandled.compareAndSet(false, true)) {
-            return;
+        if (asyncState != null) {
+            synchronized (asyncState.lock) {
+                if (activity.isTimedOut() || asyncState.responseHandled || asyncState.callbackActive) {
+                    return;
+                }
+                asyncState.responseHandled = true;
+                writeErrorResponse(activity, e);
+            }
+        } else {
+            writeErrorResponse(activity, e);
         }
+    }
+
+    private void writeErrorResponse(@NonNull ServletWebActivity activity, Exception e) {
         Throwable t;
         if (activity.isExceptionRaised()) {
             t = activity.getRaisedException();
@@ -492,6 +514,23 @@ public class DefaultServletWebService extends AbstractServletWebService {
             }
         }
         return false;
+    }
+
+    private static final class AsyncState {
+
+        final Object lock = new Object();
+        final AtomicReference<Thread> workerThread = new AtomicReference<>();
+        boolean responseHandled;
+        boolean callbackActive;
+        boolean completed;
+
+        void interruptWorker() {
+            Thread thread = workerThread.get();
+            if (thread != null) {
+                thread.interrupt();
+            }
+        }
+
     }
 
 }
