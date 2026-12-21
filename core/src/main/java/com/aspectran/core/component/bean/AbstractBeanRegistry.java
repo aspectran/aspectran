@@ -23,6 +23,7 @@ import com.aspectran.core.component.bean.scope.SessionScope;
 import com.aspectran.core.component.bean.scope.SingletonScope;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.rule.BeanRule;
+import com.aspectran.core.context.rule.type.ScopeType;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -31,6 +32,7 @@ import org.slf4j.LoggerFactory;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Base implementation of the Aspectran {@link BeanRegistry}.
@@ -141,7 +143,15 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
      * @return the request-scoped bean instance
      */
     private Object getRequestScopeBean(BeanRule beanRule) {
-        return getScopedBean(beanRule, getRequestScope());
+        RequestScope requestScope = getRequestScope();
+        if (requestScope == null) {
+            Activity activity = getActivityContext().getAvailableActivity();
+            if (activity != null && activity.getMode() == Activity.Mode.PROXY) {
+                throw new UnsupportedBeanScopeException(ScopeType.REQUEST, beanRule,
+                        "request-scoped beans cannot be accessed inside a proxy/async activity");
+            }
+        }
+        return getScopedBean(beanRule, requestScope);
     }
 
     /**
@@ -207,6 +217,27 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
      * @return the existing or newly created bean instance
      */
     private BeanInstance getScopedBeanFromScope(@NonNull Scope scope, BeanRule beanRule) {
+        if (scope instanceof SingletonScope singleton) {
+            BeanInstance instance = singleton.getBeanInstanceFast(beanRule);
+            if (instance != null) {
+                return instance;
+            }
+            ReentrantLock creationLock = singleton.lockForCreation(beanRule);
+            try {
+                instance = singleton.getBeanInstanceFast(beanRule);
+                if (instance != null) {
+                    return instance;
+                }
+                instance = singleton.getBeanInstance(beanRule);
+                if (instance == null) {
+                    instance = createAndRegisterBean(singleton, beanRule);
+                }
+                return instance;
+            } finally {
+                creationLock.unlock();
+            }
+        }
+
         ReadWriteLock scopeLock = scope.getScopeLock();
         if (scopeLock == null) {
             // Not a thread-safe scope (e.g., request scope)
@@ -275,6 +306,9 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
                 instance = BeanInstance.forProduct(bean);
                 scope.putBeanInstance(beanRule, instance);
             }
+            if (instance != null && scope instanceof SingletonScope singleton) {
+                singleton.publishBeanInstance(beanRule, instance);
+            }
             return instance;
         } finally {
             if (beanRule.getId() != null) {
@@ -312,6 +346,9 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
 
     /**
      * Gets the current request scope, if available.
+     * <p>Returns {@code null} when there is no active request adapter or when executing
+     * inside a {@link com.aspectran.core.activity.ProxyActivity} (e.g., an {@code @Async} invocation), where sharing
+     * the originating thread's request scope is intentionally disallowed.</p>
      * @return the request scope, or {@code null} if not in a request context
      */
     @Nullable

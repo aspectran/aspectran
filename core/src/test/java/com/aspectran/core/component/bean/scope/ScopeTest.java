@@ -82,6 +82,42 @@ class ScopeTest {
     }
 
     @Test
+    void testSingletonScopeFastLookupCache() throws Exception {
+        SingletonScope scope = new SingletonScope();
+        BeanRule rule = new BeanRule();
+        rule.setId("fastBean");
+        SampleBean bean = new SampleBean("fastBean");
+        BeanInstance instance = BeanInstance.forProduct(bean);
+
+        // putBeanInstance alone must NOT expose a partially initialized bean in the fast cache
+        scope.putBeanInstance(rule, instance);
+        assertNull(scope.getBeanInstanceFast(rule));
+
+        // Explicit publish makes it available via lock-free fast lookup
+        scope.publishBeanInstance(rule, instance);
+        assertSame(instance, scope.getBeanInstanceFast(rule));
+
+        // Single-bean destroy clears both the scope map and the fast lookup cache
+        scope.destroy(bean);
+        assertNull(scope.getBeanInstanceFast(rule));
+        assertNull(scope.getBeanInstance(rule));
+        assertEquals(List.of("destroyed:fastBean"), destroyLog);
+
+        // Full scope destroy also clears the fast lookup cache
+        BeanRule rule2 = new BeanRule();
+        rule2.setId("fastBean2");
+        SampleBean bean2 = new SampleBean("fastBean2");
+        BeanInstance instance2 = BeanInstance.forProduct(bean2);
+        scope.putBeanInstance(rule2, instance2);
+        scope.publishBeanInstance(rule2, instance2);
+        assertSame(instance2, scope.getBeanInstanceFast(rule2));
+
+        scope.destroy();
+        assertNull(scope.getBeanInstanceFast(rule2));
+        assertEquals(List.of("destroyed:fastBean", "destroyed:fastBean2"), destroyLog);
+    }
+
+    @Test
     void testSingleBeanDestroySuccess() throws Exception {
         SingletonScope scope = new SingletonScope();
         BeanRule rule = new BeanRule();

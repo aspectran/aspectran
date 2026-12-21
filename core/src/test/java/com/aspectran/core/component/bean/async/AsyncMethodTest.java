@@ -19,19 +19,34 @@ import com.aspectran.core.activity.Activity;
 import com.aspectran.core.activity.ActivityData;
 import com.aspectran.core.activity.ActivityPerformException;
 import com.aspectran.core.activity.InstantActivity;
+import com.aspectran.core.activity.ProxyActivity;
+import com.aspectran.core.adapter.DefaultSessionAdapter;
+import com.aspectran.core.adapter.SessionAdapter;
 import com.aspectran.core.component.bean.BeanRegistry;
+import com.aspectran.core.component.bean.UnsupportedBeanScopeException;
+import com.aspectran.core.component.session.DefaultSessionManager;
+import com.aspectran.core.component.session.SessionAgent;
 import com.aspectran.core.context.ActivityContext;
+import com.aspectran.core.context.config.SessionManagerConfig;
+import com.aspectran.core.support.i18n.locale.FixedLocaleResolver;
+import com.aspectran.core.support.i18n.locale.LocaleResolver;
 import com.aspectran.test.AspectranTest;
+import com.aspectran.utils.ExceptionUtils;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @AspectranTest(
@@ -166,6 +181,103 @@ class AsyncMethodTest {
         testBean.errorOccurredMethod();
 
         Thread.sleep(500);
+    }
+
+    @Test
+    void testSessionScopeAndDelegationInAsyncWithParentActivity(@NonNull ActivityContext context) throws Exception {
+        BeanRegistry beanRegistry = context.getBeanRegistry();
+        AsyncTestBean testBean = beanRegistry.getBean("asyncTestBean");
+        assertNotNull(testBean);
+
+        DefaultSessionManager sessionManager = createSessionManager(context);
+        try {
+            SessionAgent sessionAgent = new SessionAgent(sessionManager);
+            SessionAdapter sessionAdapter = new DefaultSessionAdapter(sessionAgent);
+            LocaleResolver localeResolver = new FixedLocaleResolver(Locale.KOREA);
+
+            InstantActivity activity = new InstantActivity(context) {
+                {
+                    setLocaleResolver(localeResolver);
+                }
+            };
+            activity.setSessionAdapter(sessionAdapter);
+            activity.putSetting("asyncSetting", "delegatedValue");
+
+            activity.perform(() -> {
+                AsyncSessionScopedBean parentBean = beanRegistry.getBean(AsyncSessionScopedBean.class);
+                assertNotNull(parentBean);
+
+                Future<AsyncSessionScopedBean> beanFuture = testBean.getSessionScopedBeanAsync();
+                AsyncSessionScopedBean asyncBean = beanFuture.get();
+                assertSame(parentBean, asyncBean);
+
+                Future<Activity> availableFuture = testBean.availableActivityMethod();
+                Activity availableActivity = availableFuture.get();
+                assertInstanceOf(ProxyActivity.class, availableActivity);
+                assertEquals(Activity.Mode.PROXY, availableActivity.getMode());
+                assertTrue(availableActivity.hasSessionAdapter());
+                assertSame(sessionAdapter, availableActivity.getSessionAdapter());
+                assertNull(availableActivity.getRequestAdapter());
+                assertSame(localeResolver, availableActivity.getLocaleResolver());
+                assertEquals("delegatedValue", availableActivity.getSetting("asyncSetting"));
+                return null;
+            });
+        } finally {
+            sessionManager.destroy();
+        }
+    }
+
+    @Test
+    void testRequestScopeRejectedInAsyncWithParentActivity(@NonNull ActivityContext context) throws Exception {
+        BeanRegistry beanRegistry = context.getBeanRegistry();
+        AsyncTestBean testBean = beanRegistry.getBean("asyncTestBean");
+        assertNotNull(testBean);
+
+        InstantActivity activity = new InstantActivity(context);
+        activity.perform(() -> {
+            AsyncRequestScopedBean parentBean = beanRegistry.getBean(AsyncRequestScopedBean.class);
+            assertNotNull(parentBean);
+
+            ExecutionException ex = assertThrows(ExecutionException.class, () ->
+                    testBean.getRequestScopedBeanAsync().get()
+            );
+            Throwable rootCause = ExceptionUtils.getRootCause(ex);
+            assertInstanceOf(UnsupportedBeanScopeException.class, rootCause);
+            assertTrue(rootCause.getMessage().contains("proxy/async"));
+            return null;
+        });
+    }
+
+    @Test
+    void testScopesWithoutParentActivity(@NonNull ActivityContext context) {
+        BeanRegistry beanRegistry = context.getBeanRegistry();
+        AsyncTestBean testBean = beanRegistry.getBean("asyncTestBean");
+        assertNotNull(testBean);
+
+        ExecutionException sessionEx = assertThrows(ExecutionException.class, () ->
+                testBean.getSessionScopedBeanAsync().get()
+        );
+        assertInstanceOf(UnsupportedBeanScopeException.class, ExceptionUtils.getRootCause(sessionEx));
+
+        ExecutionException requestEx = assertThrows(ExecutionException.class, () ->
+                testBean.getRequestScopedBeanAsync().get()
+        );
+        Throwable requestCause = ExceptionUtils.getRootCause(requestEx);
+        assertInstanceOf(UnsupportedBeanScopeException.class, requestCause);
+        assertTrue(requestCause.getMessage().contains("proxy/async"));
+
+        assertFalse(context.hasCurrentActivity());
+    }
+
+    @NonNull
+    private DefaultSessionManager createSessionManager(ActivityContext context) throws Exception {
+        SessionManagerConfig sessionManagerConfig = new SessionManagerConfig();
+        sessionManagerConfig.setRouteId("t0");
+        DefaultSessionManager sessionManager = new DefaultSessionManager();
+        sessionManager.setActivityContext(context);
+        sessionManager.setSessionManagerConfig(sessionManagerConfig);
+        sessionManager.initialize();
+        return sessionManager;
     }
 
 }

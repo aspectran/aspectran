@@ -118,6 +118,23 @@ public class AsyncTestBean extends InstantActivitySupport {
     }
 
     @Async
+    public Future<Activity> availableActivityMethod() {
+        return CompletableFuture.completedFuture(getAvailableActivity());
+    }
+
+    @Async
+    public Future<AsyncSessionScopedBean> getSessionScopedBeanAsync() {
+        AsyncSessionScopedBean bean = getActivityContext().getBeanRegistry().getBean(AsyncSessionScopedBean.class);
+        return CompletableFuture.completedFuture(bean);
+    }
+
+    @Async
+    public Future<AsyncRequestScopedBean> getRequestScopedBeanAsync() {
+        AsyncRequestScopedBean bean = getActivityContext().getBeanRegistry().getBean(AsyncRequestScopedBean.class);
+        return CompletableFuture.completedFuture(bean);
+    }
+
+    @Async
     public void errorOccurredMethod() {
         final String threadName = getCallingThreadName();
         System.out.println("Executing errorOccurredMethod on thread: " + threadName);

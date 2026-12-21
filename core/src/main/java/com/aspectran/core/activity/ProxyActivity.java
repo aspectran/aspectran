@@ -17,16 +17,22 @@ package com.aspectran.core.activity;
 
 import com.aspectran.core.activity.process.result.ProcessResult;
 import com.aspectran.core.activity.response.Response;
+import com.aspectran.core.adapter.RequestAdapter;
+import com.aspectran.core.adapter.SessionAdapter;
 import com.aspectran.core.context.ActivityContext;
+import com.aspectran.core.support.i18n.locale.LocaleResolver;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
  * A proxy or decorator for an {@link Activity} instance.
  * <p>This class is primarily used to provide an activity context for AOP advice
- * execution around an {@link InstantAction} without involving a full translet lifecycle.
- * It allows advice to be applied to arbitrary code blocks that are executed
- * as an {@code InstantAction}.</p>
+ * and asynchronous method execution around an {@link InstantAction} without
+ * involving a full translet lifecycle. When wrapping an actual {@link Activity},
+ * it selectively delegates thread-safe context metadata and adapters (such as
+ * {@link SessionAdapter}, {@link LocaleResolver}, settings, and {@link ActivityData}),
+ * while intentionally returning {@code null} for {@link #getRequestAdapter()} so
+ * that request-scoped state is not shared across async/proxy boundaries.</p>
  *
  * <p>Created: 2025-08-27</p>
  */
@@ -58,6 +64,60 @@ public final class ProxyActivity extends AdviceActivity {
     @Override
     public Mode getMode() {
         return Mode.PROXY;
+    }
+
+    @Override
+    public String getContextPath() {
+        return (activity != null ? activity.getContextPath() : null);
+    }
+
+    @Override
+    public String getEffectiveContextPath() {
+        return (activity != null ? activity.getEffectiveContextPath() : null);
+    }
+
+    @Override
+    public boolean hasSessionAdapter() {
+        return (activity != null && activity.hasSessionAdapter());
+    }
+
+    @Override
+    public SessionAdapter getSessionAdapter() {
+        if (activity != null) {
+            return activity.getSessionAdapter();
+        }
+        return super.getSessionAdapter();
+    }
+
+    /**
+     * Always returns {@code null}.
+     * <p>A {@code ProxyActivity} intentionally does not inherit or share the underlying
+     * activity's {@link RequestAdapter} (and therefore {@code RequestScope}) because
+     * request-scoped resources are bound to the originating request thread and may be
+     * destroyed or recycled while an asynchronous method is still running.</p>
+     * @return always {@code null}
+     */
+    @Override
+    @Nullable
+    public RequestAdapter getRequestAdapter() {
+        return null;
+    }
+
+    @Override
+    public LocaleResolver getLocaleResolver() {
+        if (activity != null) {
+            return activity.getLocaleResolver();
+        }
+        return super.getLocaleResolver();
+    }
+
+    @Override
+    public <V> V getSetting(String name) {
+        V value = super.getSetting(name);
+        if (value == null && activity != null) {
+            return activity.getSetting(name);
+        }
+        return value;
     }
 
     /**

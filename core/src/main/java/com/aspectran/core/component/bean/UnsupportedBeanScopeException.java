@@ -41,4 +41,14 @@ public class UnsupportedBeanScopeException extends BeanException {
         super("The " + scopeType + " scope is not available for bean " + beanRule);
     }
 
+    /**
+     * Create a new UnsupportedBeanScopeException with a detailed reason.
+     * @param scopeType the unsupported scope
+     * @param beanRule the bean rule
+     * @param reason an explanation of why the scope is unavailable
+     */
+    public UnsupportedBeanScopeException(ScopeType scopeType, BeanRule beanRule, String reason) {
+        super("The " + scopeType + " scope is not available for bean " + beanRule + ": " + reason);
+    }
+
 }
