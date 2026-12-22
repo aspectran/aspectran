@@ -24,7 +24,7 @@ jobs:
           - os: macos-latest
             java: 27
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
     name: Test JDK ${{ matrix.java }}, ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -38,4 +38,4 @@ jobs:
       - name: Print JDK Version
         run: java -version
       - name: Test with Maven
-        run: ./mvnw test -B -V -ntp -D"license.skip=true" -D"jacoco.skip=true" -D"aether.remoteRepositoryFilter.prefixes=false"
+        run: ./mvnw test -B -V -ntp -D"license.skip=true" -D"jacoco.skip=true" -D"aether.remoteRepositoryFilter.prefixes=false" -D"aether.connector.basic.threads=2"
