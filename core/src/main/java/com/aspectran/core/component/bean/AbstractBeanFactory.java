@@ -40,6 +40,7 @@ import com.aspectran.core.context.rule.type.AutowireTargetType;
 import com.aspectran.utils.MethodUtils;
 import com.aspectran.utils.ReflectionUtils;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,11 +58,9 @@ import java.util.Set;
 
 /**
  * Base support class for creating and initializing Aspectran beans.
- * <p>
- * Handles instantiation, autowiring, invocation of Aspectran-aware callbacks
+ * <p>Handles instantiation, autowiring, invocation of Aspectran-aware callbacks
  * (e.g., ActivityContextAware, EnvironmentAware), init methods, and
- * FactoryBean handling. Also coordinates with scopes and proxy creation.
- * </p>
+ * FactoryBean handling. Also coordinates with scopes and proxy creation.</p>
  */
 abstract class AbstractBeanFactory extends AbstractComponent {
 
@@ -271,6 +270,7 @@ abstract class AbstractBeanFactory extends AbstractComponent {
         }
     }
 
+    @Nullable
     private Object resolveAutowireTarget(
             @NonNull BeanRule beanRule, @NonNull AutowireRule autowireRule,
             @NonNull AutowireTargetRule targetRule, @NonNull Activity activity) {

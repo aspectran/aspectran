@@ -17,9 +17,6 @@ package com.aspectran.core.component.bean.scope;
 
 import com.aspectran.core.context.rule.type.ScopeType;
 import org.jspecify.annotations.NonNull;
-import org.jspecify.annotations.Nullable;
-
-import java.util.concurrent.locks.ReadWriteLock;
 
 /**
  * A {@link Scope} implementation that stores beans for the lifetime of a
@@ -30,18 +27,13 @@ import java.util.concurrent.locks.ReadWriteLock;
 public final class RequestScope extends AbstractScope {
 
     public RequestScope() {
+        super(4);
     }
 
     @Override
     @NonNull
     public ScopeType getScopeType() {
         return ScopeType.REQUEST;
-    }
-
-    @Override
-    @Nullable
-    public ReadWriteLock getScopeLock() {
-        return null;
     }
 
 }

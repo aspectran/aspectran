@@ -45,7 +45,7 @@ public class TowSessionAdapter extends AbstractSessionAdapter {
 
     private final SessionConfig sessionConfig;
 
-    private boolean newSession;
+    private volatile boolean newSession;
 
     /**
      * Creates a new {@code TowSessionAdapter}.
@@ -138,6 +138,26 @@ public class TowSessionAdapter extends AbstractSessionAdapter {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public <T> T setAttributeIfAbsent(String name, T value) {
+        if (value != null) {
+            Session sess = getSession(true);
+            if (sess instanceof TowSession towSession) {
+                return (T)towSession.setAttributeIfAbsent(name, value);
+            }
+            if (sess != null) {
+                T existing = (T)sess.getAttribute(name);
+                if (existing == null) {
+                    sess.setAttribute(name, value);
+                }
+                return existing;
+            }
+            return null;
+        }
+        return getAttribute(name);
+    }
+
+    @Override
     public void removeAttribute(String name) {
         Session sess = getSession(false);
         if (sess != null) {
@@ -212,8 +232,13 @@ public class TowSessionAdapter extends AbstractSessionAdapter {
 
         Session session = sessionManager.getSession(exchange, sessionConfig);
         if (session == null && create) {
-            newSession = true;
-            return sessionManager.createSession(exchange, sessionConfig);
+            synchronized (this) {
+                session = sessionManager.getSession(exchange, sessionConfig);
+                if (session == null) {
+                    newSession = true;
+                    return sessionManager.createSession(exchange, sessionConfig);
+                }
+            }
         }
         return session;
     }

@@ -37,7 +37,6 @@ public interface ConcurrentScope extends Scope {
      * Returns the storage lock protecting this scope's internal structures.
      * @return the scope lock (never {@code null})
      */
-    @Override
     @NonNull
     ReadWriteLock getScopeLock();
 
@@ -61,10 +60,21 @@ public interface ConcurrentScope extends Scope {
      * Acquires the per-bean creation lock for the specified {@link BeanRule},
      * detecting cross-thread wait-for cycles before blocking.
      * @param beanRule the bean rule being created or looked up
-     * @return the acquired reentrant lock, which the caller must unlock in a {@code finally} block
+     * @return the acquired reentrant lock, which the caller must release via
+     *         {@link #unlockForCreation(BeanRule, ReentrantLock)} in a {@code finally} block
      * @throws BeanCreationException if acquiring the lock would create a cross-thread deadlock cycle
      */
     @NonNull
     ReentrantLock lockForCreation(@NonNull BeanRule beanRule);
+
+    /**
+     * Releases the per-bean creation lock previously acquired via
+     * {@link #lockForCreation(BeanRule)} and cleans up any unreferenced lock state.
+     * @param beanRule the bean rule associated with the lock
+     * @param lock the reentrant lock to release
+     */
+    default void unlockForCreation(@NonNull BeanRule beanRule, @NonNull ReentrantLock lock) {
+        lock.unlock();
+    }
 
 }

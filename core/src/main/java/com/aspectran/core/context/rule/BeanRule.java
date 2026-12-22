@@ -30,10 +30,12 @@ import com.aspectran.utils.BooleanUtils;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.utils.ToStringBuilder;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Defines a bean to be managed by the Aspectran IoC container.
@@ -123,6 +125,8 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
 
     private DescriptionRule descriptionRule;
 
+    private volatile ScopeKey scopeKey;
+
     /**
      * Returns the bean id.
      * @return the bean id
@@ -137,6 +141,7 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
      */
     public void setId(String id) {
         this.id = id;
+        this.scopeKey = null;
     }
 
     /**
@@ -153,6 +158,7 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
      */
     public void setClassName(String className) {
         this.className = className;
+        this.scopeKey = null;
     }
 
     /**
@@ -173,6 +179,7 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
         this.factoryBean = FactoryBean.class.isAssignableFrom(beanClass);
         this.disposableBean = DisposableBean.class.isAssignableFrom(beanClass);
         this.initializableBean = InitializableBean.class.isAssignableFrom(beanClass);
+        this.scopeKey = null;
     }
 
     /**
@@ -389,6 +396,7 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
      */
     public void setTargetBeanClass(Class<?> targetBeanClass) {
         this.targetBeanClass = targetBeanClass;
+        this.scopeKey = null;
     }
 
     /**
@@ -800,6 +808,22 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
         this.descriptionRule = descriptionRule;
     }
 
+    /**
+     * Returns a canonical key representing this bean rule's identity for scope
+     * indexing, preferring its explicit {@code id} when present or falling back
+     * to its target bean class name.
+     * @return the canonical scope lookup key
+     */
+    @NonNull
+    public ScopeKey getScopeKey() {
+        ScopeKey key = this.scopeKey;
+        if (key == null) {
+            key = (id != null ? new ScopeKey(id, null) : new ScopeKey(null, getTargetBeanClassName()));
+            this.scopeKey = key;
+        }
+        return key;
+    }
+
     @Override
     public String toString() {
         ToStringBuilder tsb = new ToStringBuilder();
@@ -880,6 +904,42 @@ public class BeanRule implements HasArgumentRules, HasPropertyRules, Replicable<
     @NonNull
     public static BeanRuleBuilder builder() {
         return new BeanRuleBuilder();
+    }
+
+    /**
+     * Canonical, immutable lookup key for indexing a {@link BeanRule} across
+     * context reloads or serialized sessions by its {@code id} or target class name.
+     */
+    public static final class ScopeKey {
+
+        private final String id;
+
+        private final String className;
+
+        private final int hashCode;
+
+        private ScopeKey(@Nullable String id, @Nullable String className) {
+            this.id = id;
+            this.className = className;
+            this.hashCode = Objects.hash(id, className);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof ScopeKey other)) {
+                return false;
+            }
+            return Objects.equals(id, other.id) && Objects.equals(className, other.className);
+        }
+
+        @Override
+        public int hashCode() {
+            return hashCode;
+        }
+
     }
 
 }

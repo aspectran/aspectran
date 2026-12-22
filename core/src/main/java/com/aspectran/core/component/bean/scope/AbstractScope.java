@@ -44,9 +44,14 @@ public abstract class AbstractScope implements Scope {
 
     private static final Logger logger = LoggerFactory.getLogger(AbstractScope.class);
 
-    private final Map<BeanRule, BeanInstance> scopedBeanInstances = new LinkedHashMap<>();
+    private final Map<BeanRule, BeanInstance> scopedBeanInstances;
 
     public AbstractScope() {
+        this(16);
+    }
+
+    protected AbstractScope(int initialCapacity) {
+        this.scopedBeanInstances = new LinkedHashMap<>(initialCapacity);
     }
 
     protected Map<BeanRule, BeanInstance> getScopedBeanInstances() {

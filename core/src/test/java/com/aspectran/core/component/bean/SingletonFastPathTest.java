@@ -72,6 +72,10 @@ class SingletonFastPathTest {
             // Publish eagerBean first
             EagerBean eagerInstance = beanRegistry.getBean("eagerBean");
             assertTrue(beanRegistry.hasSingleton(eagerInstance));
+            assertTrue(beanRegistry.hasSingleton(EagerBean.class));
+            assertTrue(beanRegistry.hasSingleton(EagerBean.class, "eagerBean"));
+            assertFalse(beanRegistry.hasSingleton(EagerBean.class, "otherBean"));
+            assertFalse(beanRegistry.hasSingleton(BlockingLazyBean.class));
 
             BlockingLazyBean.reset();
 
@@ -90,11 +94,13 @@ class SingletonFastPathTest {
                 BlockingLazyBean.releaseLatch.countDown();
                 BlockingLazyBean lazyInstance = lazyFuture.get(5, TimeUnit.SECONDS);
                 assertTrue(beanRegistry.hasSingleton(lazyInstance));
+                assertTrue(beanRegistry.hasSingleton(BlockingLazyBean.class, "lazyBean"));
             }
 
             // Destroy eagerBean and verify fast-path cache is cleared and re-creation returns a new instance
             beanRegistry.destroySingleton(eagerInstance);
             assertFalse(beanRegistry.hasSingleton(eagerInstance));
+            assertFalse(beanRegistry.hasSingleton(EagerBean.class, "eagerBean"));
 
             EagerBean recreated = beanRegistry.getBean("eagerBean");
             assertNotSame(eagerInstance, recreated);

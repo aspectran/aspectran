@@ -19,6 +19,7 @@ import com.aspectran.core.component.bean.BeanInstance;
 import com.aspectran.core.component.session.Session;
 import com.aspectran.core.component.session.SessionBindingListener;
 import com.aspectran.core.context.rule.BeanRule;
+import com.aspectran.core.context.rule.BeanRule.ScopeKey;
 import com.aspectran.core.context.rule.type.ScopeType;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -39,9 +40,11 @@ public class SessionScope extends AbstractConcurrentScope implements SessionBind
 
     public static final String SESSION_SCOPE_ATTR_NAME = SessionScope.class.getName();
 
-    private final Map<BeanRuleKey, BeanRule> beanRuleIndex = new HashMap<>();
+    private final Map<ScopeKey, BeanRule> beanRuleIndex;
 
     public SessionScope() {
+        super(4);
+        this.beanRuleIndex = new HashMap<>(4);
     }
 
     @Override
@@ -58,13 +61,8 @@ public class SessionScope extends AbstractConcurrentScope implements SessionBind
 
     @Override
     @NonNull
-    protected BeanRuleKey resolveLookupKey(@NonNull BeanRule beanRule) {
-        String beanId = beanRule.getId();
-        if (beanId != null) {
-            return new BeanRuleKey(beanId, null);
-        } else {
-            return new BeanRuleKey(null, beanRule.getTargetBeanClassName());
-        }
+    protected ScopeKey resolveLookupKey(@NonNull BeanRule beanRule) {
+        return beanRule.getScopeKey();
     }
 
     @Override
@@ -82,7 +80,7 @@ public class SessionScope extends AbstractConcurrentScope implements SessionBind
 
     @Override
     protected void putBeanInstanceInternal(@NonNull BeanRule beanRule, @NonNull BeanInstance beanInstance) {
-        BeanRuleKey key = resolveLookupKey(beanRule);
+        ScopeKey key = resolveLookupKey(beanRule);
         BeanRule targetRule = beanRuleIndex.computeIfAbsent(key, k -> beanRule);
         super.putBeanInstanceInternal(targetRule, beanInstance);
     }
@@ -100,9 +98,6 @@ public class SessionScope extends AbstractConcurrentScope implements SessionBind
     @Override
     protected void onScopeCleared() {
         beanRuleIndex.clear();
-    }
-
-    protected record BeanRuleKey(@Nullable String id, @Nullable String className) {
     }
 
 }

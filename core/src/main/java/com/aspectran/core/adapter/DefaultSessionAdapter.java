@@ -97,6 +97,15 @@ public class DefaultSessionAdapter extends AbstractSessionAdapter {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public <T> T setAttributeIfAbsent(String name, T value) {
+        if (value != null) {
+            return (T)getSessionAgent().setAttributeIfAbsent(name, value);
+        }
+        return getAttribute(name);
+    }
+
+    @Override
     public void removeAttribute(String name) {
         getSessionAgent().removeAttribute(name);
     }

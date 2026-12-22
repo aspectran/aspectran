@@ -24,10 +24,18 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,9 +57,9 @@ class ScopeTest {
 
     @Test
     void testRequestScope() {
-        RequestScope scope = new RequestScope();
+        Scope scope = new RequestScope();
         assertEquals(ScopeType.REQUEST, scope.getScopeType());
-        assertNull(scope.getScopeLock());
+        assertFalse(scope instanceof ConcurrentScope);
 
         BeanRule rule = new BeanRule();
         rule.setId("testBean");
@@ -79,6 +87,14 @@ class ScopeTest {
         scope.putBeanInstance(rule, instance);
         assertTrue(scope.containsBeanRule(rule));
         assertTrue(scope.hasInstance(bean));
+
+        BeanRule otherRule = new BeanRule();
+        otherRule.setId("otherBean");
+        assertFalse(scope.containsAnyBeanRule(new BeanRule[] { otherRule }));
+        assertTrue(scope.containsAnyBeanRule(new BeanRule[] { otherRule, rule }));
+
+        scope.publishBeanInstance(rule, instance);
+        assertTrue(scope.containsAnyBeanRule(new BeanRule[] { otherRule, rule }));
     }
 
     @Test
@@ -303,6 +319,90 @@ class ScopeTest {
         assertFalse(scope.containsBeanRule(duplicateRule));
         assertNull(scope.getBeanInstance(duplicateRule));
         assertEquals(List.of("destroyed:sessionFastBean"), destroyLog);
+    }
+
+    @Test
+    void testBeanRuleScopeKeyCachingAndInvalidation() {
+        BeanRule rule1 = new BeanRule();
+        rule1.setId("mySessionBean");
+        BeanRule.ScopeKey key1 = rule1.getScopeKey();
+        assertSame(key1, rule1.getScopeKey());
+
+        BeanRule rule2 = new BeanRule();
+        rule2.setId("mySessionBean");
+        assertEquals(key1, rule2.getScopeKey());
+        assertEquals(key1.hashCode(), rule2.getScopeKey().hashCode());
+
+        rule1.setId("renamedSessionBean");
+        BeanRule.ScopeKey renamedKey = rule1.getScopeKey();
+        assertNotSame(key1, renamedKey);
+        assertNotEquals(key1, renamedKey);
+
+        BeanRule classRule = new BeanRule();
+        classRule.setBeanClass(SampleBean.class);
+        BeanRule.ScopeKey classKey = classRule.getScopeKey();
+        assertSame(classKey, classRule.getScopeKey());
+        assertNotEquals(classKey, renamedKey);
+
+        classRule.setTargetBeanClass(FailingBean.class);
+        assertNotSame(classKey, classRule.getScopeKey());
+        assertNotEquals(classKey, classRule.getScopeKey());
+    }
+
+    @Test
+    void testCreationLocksAreCleanedUpAfterUnlockAndContention() throws Exception {
+        SessionScope scope = new SessionScope();
+        BeanRule rule = new BeanRule();
+        rule.setId("lockCleanupBean");
+
+        assertEquals(0, scope.getCreationLockCount());
+
+        // Reentrant acquisition and release on the same thread
+        ReentrantLock outer = scope.lockForCreation(rule);
+        assertEquals(1, scope.getCreationLockCount());
+        ReentrantLock inner = scope.lockForCreation(rule);
+        assertSame(outer, inner);
+        assertEquals(1, scope.getCreationLockCount());
+
+        scope.unlockForCreation(rule, inner);
+        assertEquals(1, scope.getCreationLockCount());
+        scope.unlockForCreation(rule, outer);
+        assertEquals(0, scope.getCreationLockCount());
+
+        // Concurrent contention keeps the lock until the last waiter unlocks
+        CountDownLatch acquiredLatch = new CountDownLatch(1);
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> holder = executor.submit(() -> {
+                ReentrantLock lock = scope.lockForCreation(rule);
+                try {
+                    acquiredLatch.countDown();
+                    releaseLatch.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    scope.unlockForCreation(rule, lock);
+                }
+            });
+
+            assertTrue(acquiredLatch.await(5, TimeUnit.SECONDS));
+            Future<?> waiter = executor.submit(() -> {
+                ReentrantLock lock = scope.lockForCreation(rule);
+                try {
+                    assertEquals(1, scope.getCreationLockCount());
+                } finally {
+                    scope.unlockForCreation(rule, lock);
+                }
+            });
+
+            // Wait briefly so waiter enters lock.lock() and increments activeCount
+            Thread.sleep(50);
+            releaseLatch.countDown();
+            holder.get(5, TimeUnit.SECONDS);
+            waiter.get(5, TimeUnit.SECONDS);
+        }
+
+        assertEquals(0, scope.getCreationLockCount());
     }
 
     private static class SampleBean implements DisposableBean {

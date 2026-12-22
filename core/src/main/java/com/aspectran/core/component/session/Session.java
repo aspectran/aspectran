@@ -65,6 +65,22 @@ public interface Session {
     Object setAttribute(String name, Object value);
 
     /**
+     * Binds an object to this session only if no value is currently bound
+     * under the specified name.
+     * @param name the name to which the object is bound; cannot be null
+     * @param value the object to be bound if absent
+     * @return the existing value associated with the specified name, or
+     *      {@code null} if there was no previous value and the new value was bound
+     */
+    default Object setAttributeIfAbsent(String name, Object value) {
+        Object existing = getAttribute(name);
+        if (existing == null && value != null) {
+            setAttribute(name, value);
+        }
+        return existing;
+    }
+
+    /**
      * Removes the object bound with the specified name from this session.
      * If the session does not have an object bound with the specified name,
      * this method does nothing.

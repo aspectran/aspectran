@@ -16,9 +16,12 @@
 package com.aspectran.core.component.bean;
 
 import com.aspectran.core.activity.InstantActivity;
+import com.aspectran.core.adapter.AbstractSessionAdapter;
 import com.aspectran.core.adapter.DefaultSessionAdapter;
 import com.aspectran.core.adapter.SessionAdapter;
+import com.aspectran.core.component.bean.scope.SessionScope;
 import com.aspectran.core.component.session.DefaultSessionManager;
+import com.aspectran.core.component.session.Session;
 import com.aspectran.core.component.session.SessionAgent;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.builder.HybridActivityContextBuilder;
@@ -30,6 +33,8 @@ import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -148,6 +153,62 @@ class SessionScopeConcurrencyTest {
 
             assertEquals(1, CountingSessionBean.instanceCount.get());
             assertEquals(1, observed.size());
+        } finally {
+            sessionManager.destroy();
+            builder.destroy();
+        }
+    }
+
+    @Test
+    @Timeout(10)
+    void testConcurrentDistinctAdaptersForSameSessionCreateSingleSessionScope() throws Exception {
+        HybridActivityContextBuilder builder = new HybridActivityContextBuilder();
+        ActivityContext context = builder.build();
+        DefaultSessionManager sessionManager = createSessionManager(context);
+        try {
+            DefaultBeanRegistry beanRegistry = (DefaultBeanRegistry) context.getBeanRegistry();
+            BeanRuleRegistry ruleRegistry = beanRegistry.getBeanRuleRegistry();
+
+            BeanRule countingRule = new BeanRule();
+            countingRule.setId("countingSessionBean");
+            countingRule.setBeanClass(CountingSessionBean.class);
+            countingRule.setScopeType(ScopeType.SESSION);
+            ruleRegistry.addBeanRule(countingRule);
+
+            CountingSessionBean.instanceCount.set(0);
+            Session sharedSession = sessionManager.createSession("shared-session-id");
+
+            int threads = 16;
+            CountDownLatch startGate = new CountDownLatch(1);
+            Set<CountingSessionBean> observedBeans = ConcurrentHashMap.newKeySet();
+            Set<SessionScope> observedScopes = ConcurrentHashMap.newKeySet();
+
+            try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+                CountDownLatch done = new CountDownLatch(threads);
+                for (int i = 0; i < threads; i++) {
+                    executor.submit(() -> {
+                        SessionAdapter perRequestAdapter = new DirectSessionAdapter(sharedSession);
+                        try {
+                            startGate.await();
+                            CountingSessionBean bean = runInSession(context, perRequestAdapter, () -> {
+                                observedScopes.add(perRequestAdapter.getSessionScope(true));
+                                return beanRegistry.getBean("countingSessionBean");
+                            });
+                            observedBeans.add(bean);
+                        } catch (Exception e) {
+                            throw new RuntimeException(e);
+                        } finally {
+                            done.countDown();
+                        }
+                    });
+                }
+                startGate.countDown();
+                assertTrue(done.await(5, TimeUnit.SECONDS));
+            }
+
+            assertEquals(1, observedScopes.size());
+            assertEquals(1, CountingSessionBean.instanceCount.get());
+            assertEquals(1, observedBeans.size());
         } finally {
             sessionManager.destroy();
             builder.destroy();
@@ -338,6 +399,89 @@ class SessionScopeConcurrencyTest {
         public SessionCircularB() throws Exception {
             SessionCircularHelper.awaitBothStarted();
             SessionCircularHelper.beanRegistry.getBean("sessionCircularA");
+        }
+    }
+
+    private static class DirectSessionAdapter extends AbstractSessionAdapter {
+        private final Session session;
+
+        DirectSessionAdapter(Session session) {
+            super(session);
+            this.session = session;
+        }
+
+        @Override
+        public String getId() {
+            return session.getId();
+        }
+
+        @Override
+        public long getCreationTime() {
+            return session.getCreationTime();
+        }
+
+        @Override
+        public long getLastAccessedTime() {
+            return session.getLastAccessedTime();
+        }
+
+        @Override
+        public void setMaxInactiveInterval(int interval) {
+            session.setMaxInactiveInterval(interval);
+        }
+
+        @Override
+        public int getMaxInactiveInterval() {
+            return session.getMaxInactiveInterval();
+        }
+
+        @Override
+        public Enumeration<String> getAttributeNames() {
+            return Collections.enumeration(session.getAttributeNames());
+        }
+
+        @Override
+        public <T> T getAttribute(String name) {
+            return session.getAttribute(name);
+        }
+
+        @Override
+        public void setAttribute(String name, Object value) {
+            session.setAttribute(name, value);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> T setAttributeIfAbsent(String name, T value) {
+            if (value != null) {
+                return (T) session.setAttributeIfAbsent(name, value);
+            }
+            return getAttribute(name);
+        }
+
+        @Override
+        public void removeAttribute(String name) {
+            session.removeAttribute(name);
+        }
+
+        @Override
+        public void invalidate() {
+            session.invalidate();
+        }
+
+        @Override
+        public boolean isValid() {
+            return session.isValid();
+        }
+
+        @Override
+        public boolean isNew() {
+            return session.isNew();
+        }
+
+        @Override
+        public String changeSessionId() {
+            return session.getId();
         }
     }
 

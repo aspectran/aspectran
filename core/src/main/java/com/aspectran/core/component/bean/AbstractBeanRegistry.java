@@ -32,17 +32,14 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Base implementation of the Aspectran {@link BeanRegistry}.
- * <p>
- * Provides retrieval and lifecycle management of beans across supported
+ * <p>Provides retrieval and lifecycle management of beans across supported
  * scopes (singleton, request, session). Delegates instantiation to the
  * underlying {@link AbstractBeanFactory}, coordinates FactoryBean handling,
- * and interacts with {@link BeanRuleRegistry} to resolve bean definitions.
- * </p>
+ * and interacts with {@link BeanRuleRegistry} to resolve bean definitions.</p>
  */
 abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanRegistry {
 
@@ -212,7 +209,9 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
 
     /**
      * Retrieves a bean instance from the given scope, creating and registering it if not found.
-     * This method implements double-checked locking for thread-safe scopes.
+     * <p>Thread-safe scopes implement {@link ConcurrentScope} to provide lock-free fast-path
+     * lookups and per-bean creation locking with deadlock detection. Non-concurrent scopes
+     * (such as {@link RequestScope}) operate directly without locking.</p>
      * @param scope the scope to search in
      * @param beanRule the rule for the bean to create
      * @return the existing or newly created bean instance
@@ -235,42 +234,16 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
                 }
                 return instance;
             } finally {
-                creationLock.unlock();
+                concurrentScope.unlockForCreation(beanRule, creationLock);
             }
         }
 
-        ReadWriteLock scopeLock = scope.getScopeLock();
-        if (scopeLock == null) {
-            // Not a thread-safe scope (e.g., request scope)
-            BeanInstance instance = scope.getBeanInstance(beanRule);
-            if (instance == null) {
-                instance = createAndRegisterBean(scope, beanRule);
-            }
-            return instance;
-        } else {
-            // Thread-safe scope (e.g., singleton, session)
-            scopeLock.readLock().lock();
-            try {
-                BeanInstance instance = scope.getBeanInstance(beanRule);
-                if (instance != null) {
-                    return instance;
-                }
-            } finally {
-                scopeLock.readLock().unlock();
-            }
-
-            scopeLock.writeLock().lock();
-            try {
-                // Double-check inside the write lock
-                BeanInstance instance = scope.getBeanInstance(beanRule);
-                if (instance == null) {
-                    instance = createAndRegisterBean(scope, beanRule);
-                }
-                return instance;
-            } finally {
-                scopeLock.writeLock().unlock();
-            }
+        // Non-concurrent scope (e.g., request scope)
+        BeanInstance instance = scope.getBeanInstance(beanRule);
+        if (instance == null) {
+            instance = createAndRegisterBean(scope, beanRule);
         }
+        return instance;
     }
 
     /**
@@ -304,8 +277,11 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
                     instance = scope.getBeanInstance(beanRule); // Retrieve the updated BeanInstance
                 }
             } else {
-                instance = BeanInstance.forProduct(bean);
-                scope.putBeanInstance(beanRule, instance);
+                instance = scope.getBeanInstance(beanRule);
+                if (instance == null || instance.getBean() != bean) {
+                    instance = BeanInstance.forProduct(bean);
+                    scope.putBeanInstance(beanRule, instance);
+                }
             }
             if (instance != null && scope instanceof ConcurrentScope concurrentScope) {
                 concurrentScope.publishBeanInstance(beanRule, instance);
@@ -387,13 +363,7 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
 
     @Override
     public boolean hasSingleton(@NonNull Object bean) {
-        ReadWriteLock scopeLock = singletonScope.getScopeLock();
-        scopeLock.readLock().lock();
-        try {
-            return singletonScope.hasInstance(bean);
-        } finally {
-            scopeLock.readLock().unlock();
-        }
+        return singletonScope.hasInstance(bean);
     }
 
     @Override
@@ -403,60 +373,28 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
 
     @Override
     public boolean hasSingleton(@NonNull Class<?> type, @Nullable String id) {
-        ReadWriteLock scopeLock = singletonScope.getScopeLock();
-        scopeLock.readLock().lock();
-        try {
-            BeanRule[] beanRules = getBeanRuleRegistry().getBeanRules(type);
-            if (beanRules == null) {
-                BeanRule beanRule = getBeanRuleRegistry().getBeanRuleForConfig(type);
-                if (beanRule != null) {
-                    return singletonScope.containsBeanRule(beanRule);
-                } else {
-                    return false;
-                }
-            }
-            if (beanRules.length == 1) {
-                if (id != null) {
-                    if (id.equals(beanRules[0].getId())) {
-                        return singletonScope.containsBeanRule(beanRules[0]);
-                    } else {
-                        return false;
-                    }
-                } else {
-                    return singletonScope.containsBeanRule(beanRules[0]);
-                }
-            } else {
-                if (id != null) {
-                    for (BeanRule beanRule : beanRules) {
-                        if (id.equals(beanRule.getId())) {
-                            return singletonScope.containsBeanRule(beanRule);
-                        }
-                    }
-                } else {
-                    for (BeanRule beanRule : beanRules) {
-                        if (singletonScope.containsBeanRule(beanRule)) {
-                            return true;
-                        }
-                    }
-                }
-                return false;
-            }
-        } finally {
-            scopeLock.readLock().unlock();
+        BeanRule[] beanRules = getBeanRuleRegistry().getBeanRules(type);
+        if (beanRules == null) {
+            BeanRule beanRule = getBeanRuleRegistry().getBeanRuleForConfig(type);
+            return (beanRule != null && singletonScope.containsBeanRule(beanRule));
         }
+        if (id != null) {
+            for (BeanRule beanRule : beanRules) {
+                if (id.equals(beanRule.getId())) {
+                    return singletonScope.containsBeanRule(beanRule);
+                }
+            }
+            return false;
+        }
+        if (beanRules.length == 1) {
+            return singletonScope.containsBeanRule(beanRules[0]);
+        }
+        return singletonScope.containsAnyBeanRule(beanRules);
     }
 
     @Override
     public void destroySingleton(@NonNull Object bean) throws Exception {
-        ReadWriteLock scopeLock = singletonScope.getScopeLock();
-        scopeLock.writeLock().lock();
-        try {
-            if (singletonScope.hasInstance(bean)) {
-                singletonScope.destroy(bean);
-            }
-        } finally {
-            scopeLock.writeLock().unlock();
-        }
+        singletonScope.destroy(bean);
     }
 
     /**

@@ -68,16 +68,29 @@ public abstract class AbstractSessionAdapter implements SessionAdapter {
      */
     @Override
     public SessionScope getSessionScope(boolean create) {
-        if (sessionScope == null) {
-            SessionScope loaded = getAttribute(SESSION_SCOPE_ATTR_NAME);
-            if (loaded != null) {
-                sessionScope = loaded;
-            } else if (create) {
-                sessionScope = createSessionScope();
-                setAttribute(SESSION_SCOPE_ATTR_NAME, sessionScope);
+        SessionScope scope = this.sessionScope;
+        if (scope == null) {
+            synchronized (this) {
+                scope = this.sessionScope;
+                if (scope == null) {
+                    SessionScope loaded = getAttribute(SESSION_SCOPE_ATTR_NAME);
+                    if (loaded != null) {
+                        scope = loaded;
+                    } else if (create) {
+                        SessionScope created = createSessionScope();
+                        SessionScope existing = setAttributeIfAbsent(SESSION_SCOPE_ATTR_NAME, created);
+                        if (existing != null) {
+                            created.destroy();
+                            scope = existing;
+                        } else {
+                            scope = created;
+                        }
+                    }
+                    this.sessionScope = scope;
+                }
             }
         }
-        return sessionScope;
+        return scope;
     }
 
     /**

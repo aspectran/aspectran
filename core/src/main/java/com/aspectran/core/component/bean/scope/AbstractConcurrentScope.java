@@ -51,13 +51,20 @@ public abstract class AbstractConcurrentScope extends AbstractScope implements C
 
     private final ReadWriteLock scopeLock = new ReentrantReadWriteLock();
 
-    private final ConcurrentMap<Object, BeanInstance> fastLookupCache = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Object, BeanInstance> fastLookupCache;
 
-    private final ConcurrentMap<Object, CreationLock> creationLocks = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Object, CreationLock> creationLocks;
 
-    private final ConcurrentMap<Thread, Object> waitingFor = new ConcurrentHashMap<>();
+    private volatile ConcurrentMap<Thread, Object> waitingFor;
 
     protected AbstractConcurrentScope() {
+        this(16);
+    }
+
+    protected AbstractConcurrentScope(int initialCapacity) {
+        super(initialCapacity);
+        this.fastLookupCache = new ConcurrentHashMap<>(initialCapacity);
+        this.creationLocks = new ConcurrentHashMap<>(initialCapacity);
     }
 
     @Override
@@ -103,23 +110,81 @@ public abstract class AbstractConcurrentScope extends AbstractScope implements C
     public ReentrantLock lockForCreation(@NonNull BeanRule beanRule) {
         Assert.notNull(beanRule, "beanRule must not be null");
         Object key = resolveLookupKey(beanRule);
-        CreationLock lock = creationLocks.computeIfAbsent(key, k -> new CreationLock());
+        CreationLock lock = acquireCreationLock(key);
         if (lock.tryLock()) {
             return lock;
         }
+        boolean acquired = false;
         Thread currentThread = Thread.currentThread();
-        waitingFor.put(currentThread, key);
+        ConcurrentMap<Thread, Object> waitingMap = getOrCreateWaitingFor();
+        waitingMap.put(currentThread, key);
         try {
             detectDeadlock(key, beanRule, currentThread);
             lock.lock();
+            acquired = true;
             return lock;
         } finally {
-            waitingFor.remove(currentThread, key);
+            waitingMap.remove(currentThread, key);
+            if (!acquired) {
+                releaseCreationLock(key, lock);
+            }
         }
+    }
+
+    @Override
+    public void unlockForCreation(@NonNull BeanRule beanRule, @NonNull ReentrantLock lock) {
+        Assert.notNull(beanRule, "beanRule must not be null");
+        Assert.notNull(lock, "lock must not be null");
+        try {
+            lock.unlock();
+        } finally {
+            if (lock instanceof CreationLock creationLock) {
+                releaseCreationLock(resolveLookupKey(beanRule), creationLock);
+            }
+        }
+    }
+
+    @NonNull
+    private CreationLock acquireCreationLock(@NonNull Object key) {
+        return creationLocks.compute(key, (k, existing) -> {
+            CreationLock lock = (existing != null ? existing : new CreationLock());
+            lock.activeCount++;
+            return lock;
+        });
+    }
+
+    private void releaseCreationLock(@NonNull Object key, @NonNull CreationLock lock) {
+        creationLocks.computeIfPresent(key, (k, existing) -> {
+            if (existing != lock) {
+                return existing;
+            }
+            existing.activeCount--;
+            return (existing.activeCount > 0 ? existing : null);
+        });
+    }
+
+    @NonNull
+    private ConcurrentMap<Thread, Object> getOrCreateWaitingFor() {
+        ConcurrentMap<Thread, Object> map = this.waitingFor;
+        if (map == null) {
+            synchronized (this) {
+                map = this.waitingFor;
+                if (map == null) {
+                    map = new ConcurrentHashMap<>(4);
+                    this.waitingFor = map;
+                }
+            }
+        }
+        return map;
+    }
+
+    int getCreationLockCount() {
+        return creationLocks.size();
     }
 
     private void detectDeadlock(
             @NonNull Object targetKey, @NonNull BeanRule targetRule, @NonNull Thread currentThread) {
+        ConcurrentMap<Thread, Object> waitingMap = this.waitingFor;
         Object currKey = targetKey;
         Set<Thread> visited = null;
         while (currKey != null) {
@@ -140,7 +205,7 @@ public abstract class AbstractConcurrentScope extends AbstractScope implements C
             if (!visited.add(owner)) {
                 return;
             }
-            currKey = waitingFor.get(owner);
+            currKey = (waitingMap != null ? waitingMap.get(owner) : null);
         }
     }
 
@@ -197,9 +262,36 @@ public abstract class AbstractConcurrentScope extends AbstractScope implements C
 
     @Override
     public final boolean containsBeanRule(@NonNull BeanRule beanRule) {
+        if (fastLookupCache.containsKey(resolveLookupKey(beanRule))) {
+            return true;
+        }
         scopeLock.readLock().lock();
         try {
             return containsBeanRuleInternal(beanRule);
+        } finally {
+            scopeLock.readLock().unlock();
+        }
+    }
+
+    /**
+     * Checks whether any of the specified bean rules is currently present in this scope.
+     * @param beanRules the bean rules to check
+     * @return {@code true} if at least one rule exists in this scope, {@code false} otherwise
+     */
+    public final boolean containsAnyBeanRule(@NonNull BeanRule @NonNull [] beanRules) {
+        for (BeanRule beanRule : beanRules) {
+            if (fastLookupCache.containsKey(resolveLookupKey(beanRule))) {
+                return true;
+            }
+        }
+        scopeLock.readLock().lock();
+        try {
+            for (BeanRule beanRule : beanRules) {
+                if (containsBeanRuleInternal(beanRule)) {
+                    return true;
+                }
+            }
+            return false;
         } finally {
             scopeLock.readLock().unlock();
         }
@@ -245,7 +337,9 @@ public abstract class AbstractConcurrentScope extends AbstractScope implements C
         try {
             fastLookupCache.clear();
             creationLocks.clear();
-            waitingFor.clear();
+            if (waitingFor != null) {
+                waitingFor.clear();
+            }
             onScopeCleared();
             super.destroy();
         } finally {
@@ -257,6 +351,9 @@ public abstract class AbstractConcurrentScope extends AbstractScope implements C
 
         @Serial
         private static final long serialVersionUID = 8560177391387287950L;
+
+        // Guarded exclusively by creationLocks.compute / computeIfPresent per key.
+        int activeCount;
 
         @Override
         @Nullable

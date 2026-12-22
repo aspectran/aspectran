@@ -157,6 +157,25 @@ public class ManagedSession implements Session {
     }
 
     @Override
+    public Object setAttributeIfAbsent(String name, Object value) {
+        try (AutoLock ignored = autoLock.lock()) {
+            checkValidForWrite();
+            Object existing = NonPersistentValue.unwrap(sessionData.getAttribute(name));
+            if (existing != null) {
+                return existing;
+            }
+            if (value == null) {
+                return null;
+            }
+            Object old = sessionData.setAttribute(name, value);
+            Object newValue = NonPersistentValue.unwrap(value);
+            Object oldValue = NonPersistentValue.unwrap(old);
+            onSessionAttributeUpdate(name, oldValue, newValue);
+            return null;
+        }
+    }
+
+    @Override
     public Object removeAttribute(String name) {
         return setAttribute(name, null);
     }

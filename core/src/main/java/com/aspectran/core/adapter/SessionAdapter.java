@@ -162,6 +162,24 @@ public interface SessionAdapter {
     void setAttribute(String name, Object value);
 
     /**
+     * Binds an object as an attribute to this session only if no value is
+     * currently bound under the specified name.
+     * @param <T> the type of the attribute
+     * @param name the name of the attribute
+     * @param value the attribute value to bind if absent
+     * @return the existing attribute value, or {@code null} if none existed
+     *         and the given value was bound
+     */
+    @SuppressWarnings("unchecked")
+    default <T> T setAttributeIfAbsent(String name, T value) {
+        T existing = getAttribute(name);
+        if (existing == null && value != null) {
+            setAttribute(name, value);
+        }
+        return existing;
+    }
+
+    /**
      * Removes the attribute with the specified name from this session.
      * @param name the name of the attribute to remove
      */

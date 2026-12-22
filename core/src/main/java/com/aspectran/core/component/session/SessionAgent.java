@@ -158,6 +158,18 @@ public class SessionAgent {
     }
 
     /**
+     * Binds an object to this session only if no value is currently bound
+     * under the specified name.
+     * @param name the name to which the object is bound
+     * @param value the object to be bound if absent
+     * @return the existing value associated with the specified name, or
+     *         {@code null} if there was no previous value and the new value was bound
+     */
+    public Object setAttributeIfAbsent(String name, Object value) {
+        return getSession(true).setAttributeIfAbsent(name, value);
+    }
+
+    /**
      * Removes the object bound with the specified name from this session.
      * @param name the name of the object to remove from this session
      */
@@ -189,18 +201,28 @@ public class SessionAgent {
      *         {@code false} and the request has no valid session
      */
     public Session getSession(boolean create) {
-        if (sessionId == null && !create) {
-            return null;
-        }
-        if (sessionId != null) {
-            Session session = sessionManager.getSession(sessionId);
-            if (session == null && create) {
-                session = createSession();
+        String id = this.sessionId;
+        if (id == null) {
+            if (!create) {
+                return null;
             }
-            return session;
-        } else {
-            return createSession();
+            synchronized (this) {
+                if (this.sessionId == null) {
+                    return createSession();
+                }
+                id = this.sessionId;
+            }
         }
+        Session session = sessionManager.getSession(id);
+        if (session == null && create) {
+            synchronized (this) {
+                session = (this.sessionId != null ? sessionManager.getSession(this.sessionId) : null);
+                if (session == null) {
+                    session = createSession();
+                }
+            }
+        }
+        return session;
     }
 
     /**
@@ -208,8 +230,10 @@ public class SessionAgent {
      * @return the new session
      */
     private Session createSession() {
-        sessionId = sessionManager.createSessionId();
-        return sessionManager.createSession(sessionId);
+        String id = sessionManager.createSessionId();
+        Session session = sessionManager.createSession(id);
+        this.sessionId = id;
+        return session;
     }
 
     /**

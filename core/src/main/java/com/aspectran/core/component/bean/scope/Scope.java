@@ -22,13 +22,10 @@ import com.aspectran.core.context.rule.type.ScopeType;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.concurrent.locks.ReadWriteLock;
-
 /**
  * Strategy interface for a bean scope in Aspectran.
  * <p>Defines operations to store, retrieve, and destroy scoped bean instances,
- * as well as providing metadata such as the {@link ScopeType} and an optional
- * scope lock for thread safety.</p>
+ * as well as providing metadata such as the {@link ScopeType}.</p>
  */
 public interface Scope extends NonPersistent {
 
@@ -38,14 +35,6 @@ public interface Scope extends NonPersistent {
      */
     @NonNull
     ScopeType getScopeType();
-
-    /**
-     * Returns the lock for this scope, if any.
-     * <p>Scopes that are not thread-safe may return {@code null}.</p>
-     * @return the scope lock, or {@code null} if not applicable
-     */
-    @Nullable
-    ReadWriteLock getScopeLock();
 
     /**
      * Returns the bean instance associated with the given bean rule.

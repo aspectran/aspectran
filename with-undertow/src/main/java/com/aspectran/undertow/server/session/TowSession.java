@@ -109,6 +109,23 @@ public final class TowSession implements io.undertow.server.session.Session {
         }
     }
 
+    /**
+     * Binds an object to this session only if no value is currently bound
+     * under the specified name.
+     * @param name the name to which the object is bound; cannot be null
+     * @param value the object to be bound if absent
+     * @return the existing value associated with the specified name, or
+     *         {@code null} if there was no previous value and the new value was bound
+     */
+    public Object setAttributeIfAbsent(String name, Object value) {
+        Assert.notNull(name, "name must not be null");
+        if (value != null && isNonPersistent(name)) {
+            return session.setAttributeIfAbsent(name, NonPersistentValue.wrap(value));
+        } else {
+            return session.setAttributeIfAbsent(name, value);
+        }
+    }
+
     @Override
     public Object removeAttribute(String name) {
         return session.removeAttribute(name);

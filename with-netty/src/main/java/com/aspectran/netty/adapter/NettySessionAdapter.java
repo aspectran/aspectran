@@ -54,9 +54,9 @@ public class NettySessionAdapter extends AbstractSessionAdapter {
 
     private final NettySessionConfig sessionConfig;
 
-    private Session session;
+    private volatile Session session;
 
-    private boolean newSession;
+    private volatile boolean newSession;
 
     /**
      * Creates a new {@code NettySessionAdapter}.
@@ -161,6 +161,19 @@ public class NettySessionAdapter extends AbstractSessionAdapter {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
+    public <T> T setAttributeIfAbsent(String name, T value) {
+        if (value != null) {
+            Session sess = getSession(true);
+            if (sess != null) {
+                return (T) sess.setAttributeIfAbsent(name, value);
+            }
+            return null;
+        }
+        return getAttribute(name);
+    }
+
+    @Override
     public void removeAttribute(String name) {
         Session sess = getSession(false);
         if (sess != null) {
@@ -256,12 +269,13 @@ public class NettySessionAdapter extends AbstractSessionAdapter {
      * @return the existing or newly created session, or {@code null}
      */
     public Session getSession(boolean create) {
-        if (session != null) {
-            if (session.isValid()) {
-                setSessionIdToChannel(session.getId());
-                return session;
+        Session sess = this.session;
+        if (sess != null) {
+            if (sess.isValid()) {
+                setSessionIdToChannel(sess.getId());
+                return sess;
             } else {
-                session = null;
+                this.session = null;
                 setSessionIdToChannel(null);
             }
         }
@@ -270,26 +284,35 @@ public class NettySessionAdapter extends AbstractSessionAdapter {
             return null;
         }
 
-        String sessionId = sessionConfig.findSessionId(request);
-        if (sessionId != null) {
-            ManagedSession existingSession = sessionManager.getSession(sessionId);
-            if (existingSession != null && existingSession.isValid()) {
-                session = existingSession;
-                setSessionIdToChannel(session.getId());
-                return session;
+        synchronized (this) {
+            sess = this.session;
+            if (sess != null && sess.isValid()) {
+                setSessionIdToChannel(sess.getId());
+                return sess;
             }
-        }
 
-        if (create) {
-            String newId = sessionManager.createSessionId();
-            session = sessionManager.createSession(newId);
-            newSession = true;
-            setSessionIdToChannel(newId);
-
-            if (responseAdapter != null) {
-                responseAdapter.addHeader(HttpHeaderNames.SET_COOKIE.toString(), sessionConfig.encodeCookie(newId));
+            String sessionId = sessionConfig.findSessionId(request);
+            if (sessionId != null) {
+                ManagedSession existingSession = sessionManager.getSession(sessionId);
+                if (existingSession != null && existingSession.isValid()) {
+                    this.session = existingSession;
+                    setSessionIdToChannel(existingSession.getId());
+                    return existingSession;
+                }
             }
-            return session;
+
+            if (create) {
+                String newId = sessionManager.createSessionId();
+                ManagedSession created = sessionManager.createSession(newId);
+                this.newSession = true;
+                this.session = created;
+                setSessionIdToChannel(newId);
+
+                if (responseAdapter != null) {
+                    responseAdapter.addHeader(HttpHeaderNames.SET_COOKIE.toString(), sessionConfig.encodeCookie(newId));
+                }
+                return created;
+            }
         }
 
         return null;
