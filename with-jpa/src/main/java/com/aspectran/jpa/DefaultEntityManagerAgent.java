@@ -58,7 +58,8 @@ public class DefaultEntityManagerAgent extends AbstractEntityManagerProvider imp
 
     @Override
     public void initialize() {
-        registerEntityManagerAdvice(txAspectId, getEntityManagerFactoryBeanId(), isReadOnly(), null, null);
+        registerEntityManagerAdvice(txAspectId, getEntityManagerFactoryBeanId(),
+                isReadOnly(), null, null);
         setInitialized(true);
     }
 

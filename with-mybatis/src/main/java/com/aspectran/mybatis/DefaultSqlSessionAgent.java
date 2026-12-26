@@ -68,8 +68,7 @@ public class DefaultSqlSessionAgent extends AbstractSqlSessionProvider implement
      */
     @Override
     public void initialize() {
-        registerSqlSessionAdvice(txAspectId, getSqlSessionFactoryBeanId(),
-                isReadOnly(), null, null);
+        registerSqlSessionAdvice(txAspectId, getSqlSessionFactoryBeanId(), isReadOnly(), null, null);
         setInitialized(true);
     }
 

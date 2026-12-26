@@ -22,6 +22,7 @@ import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.scheduler.service.SchedulerService;
 import com.aspectran.core.support.i18n.locale.LocaleResolver;
+import org.jspecify.annotations.NonNull;
 
 /**
  * The central interface for an Aspectran service.
@@ -161,6 +162,7 @@ public interface CoreService {
      * Otherwise, the default activity is returned.</p>
      * @return the available activity
      */
+    @NonNull
     Activity getAvailableActivity();
 
     /**

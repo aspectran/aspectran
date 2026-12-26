@@ -20,6 +20,8 @@ import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
 import com.aspectran.mybatis.routing.TenantContext;
+import com.aspectran.mybatis.tx.TransactionContext;
+import com.aspectran.mybatis.tx.TransactionContext.TransactionScope;
 import com.aspectran.utils.ClassUtils;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
@@ -472,6 +474,13 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
      */
     @NonNull
     protected SqlSessionAdvice resolveSqlSessionAdvice(@NonNull String txAspectId) {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            if (scope.getActivity() != null) {
+                checkTransactional(scope.getActivity());
+            }
+            return scope.getOrCreateAdvice(txAspectId);
+        }
         Activity currentActivity = getAvailableActivity();
         checkTransactional(currentActivity);
         SqlSessionAdvice sqlSessionAdvice = currentActivity.getAvailableAdvice(txAspectId);
@@ -483,7 +492,7 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
             throw new IllegalStateException("No transactional context found for the current activity; " +
                     "ensure the activity is advised by aspect '" + txAspectId + "'");
         }
-        return sqlSessionAdvice;
+        return trackAndReturn(currentActivity, sqlSessionAdvice);
     }
 
     /**
@@ -504,29 +513,57 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
             @NonNull String primaryAspectId,
             @NonNull String replicaAspectId,
             boolean primaryPreferred) {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            Activity scopeActivity = scope.getActivity();
+            if (scopeActivity != null) {
+                checkTransactional(scopeActivity);
+            }
+            SqlSessionAdvice primaryAdvice = scope.findAdvice(primaryAspectId);
+            if (primaryAdvice != null && primaryAdvice.isOpen()) {
+                return primaryAdvice;
+            }
+            boolean readOnlyMode = scope.isReadOnly() || (scopeActivity != null && isReadOnlyHint(scopeActivity));
+            if (readOnlyMode && TransactionContext.hasAdviceFactory(scope.getActivityContext(), replicaAspectId)) {
+                return scope.getOrCreateAdvice(replicaAspectId);
+            }
+            SqlSessionAdvice replicaAdvice = scope.findAdvice(replicaAspectId);
+            if (!primaryPreferred && replicaAdvice != null && replicaAdvice.isOpen()) {
+                return replicaAdvice;
+            }
+            if (TransactionContext.hasAdviceFactory(scope.getActivityContext(), primaryAspectId)) {
+                return scope.getOrCreateAdvice(primaryAspectId);
+            }
+            if (TransactionContext.hasAdviceFactory(scope.getActivityContext(), replicaAspectId)) {
+                return scope.getOrCreateAdvice(replicaAspectId);
+            }
+            throw new IllegalStateException("No transactional context found for the current activity; " +
+                    "ensure the activity is advised by aspect '" + primaryAspectId + "' or '" + replicaAspectId + "'");
+        }
+
         Activity currentActivity = getAvailableActivity();
         checkTransactional(currentActivity);
 
         SqlSessionAdvice primaryAdvice = currentActivity.getAvailableAdvice(primaryAspectId);
         if (primaryAdvice != null && primaryAdvice.isOpen()) {
-            return primaryAdvice;
+            return trackAndReturn(currentActivity, primaryAdvice);
         }
 
         SqlSessionAdvice replicaAdvice = currentActivity.getAvailableAdvice(replicaAspectId);
         if (isReadOnlyHint(currentActivity) && replicaAdvice != null) {
-            return replicaAdvice;
+            return trackAndReturn(currentActivity, replicaAdvice);
         }
 
         if (!primaryPreferred && replicaAdvice != null && replicaAdvice.isOpen()) {
-            return replicaAdvice;
+            return trackAndReturn(currentActivity, replicaAdvice);
         }
 
         if (primaryAdvice != null) {
-            return primaryAdvice;
+            return trackAndReturn(currentActivity, primaryAdvice);
         }
 
         if (replicaAdvice != null) {
-            return replicaAdvice;
+            return trackAndReturn(currentActivity, replicaAdvice);
         }
 
         throw new IllegalStateException("No transactional context found for the current activity; " +
@@ -544,8 +581,16 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
         return (hint != null && hint.getBoolean("readOnly", false));
     }
 
+    @NonNull
+    private SqlSessionAdvice trackAndReturn(@NonNull Activity activity, @NonNull SqlSessionAdvice advice) {
+        TransactionContext.trackAdviceIfAbsent(activity, advice);
+        return advice;
+    }
+
     /**
-     * Registers a {@link SqlSessionAdvice} aspect if not already present in the registry.
+     * Registers a {@link SqlSessionAdvice} aspect if not already present in the registry,
+     * and always registers transaction support for {@code @Transactional} and
+     * {@code SqlSessionTransactionTemplate}.
      * @param txAspectId the aspect ID
      * @param factoryBeanId the {@link SqlSessionFactory} bean ID
      * @param readOnly whether the advice is read-only
@@ -558,16 +603,16 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
             boolean readOnly,
             String[] includePatterns,
             String[] excludePatterns) {
-        if (!getAspectRuleRegistry().contains(txAspectId)) {
-            SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
-            register.setSqlSessionFactoryBeanId(factoryBeanId);
-            register.register();
-        }
+        SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
+        register.setSqlSessionFactoryBeanId(factoryBeanId);
+        registerAspectOrSupport(register, txAspectId);
     }
 
     /**
      * Registers a {@link SqlSessionAdvice} aspect using a dynamic per-activity
-     * {@link SqlSessionFactory} resolver if not already present in the registry.
+     * {@link SqlSessionFactory} resolver if not already present in the registry,
+     * and always registers transaction support for {@code @Transactional} and
+     * {@code SqlSessionTransactionTemplate}.
      * @param txAspectId the aspect ID
      * @param factoryResolver dynamic resolver function for the target {@link SqlSessionFactory}
      * @param readOnly whether the advice is read-only
@@ -580,10 +625,16 @@ public abstract class AbstractSqlSessionProvider extends AbstractSqlSessionAgent
             boolean readOnly,
             String[] includePatterns,
             String[] excludePatterns) {
+        SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
+        register.setSqlSessionFactoryResolver(factoryResolver);
+        registerAspectOrSupport(register, txAspectId);
+    }
+
+    private void registerAspectOrSupport(@NonNull SqlSessionAdviceRegister register, @NonNull String txAspectId) {
         if (!getAspectRuleRegistry().contains(txAspectId)) {
-            SqlSessionAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
-            register.setSqlSessionFactoryResolver(factoryResolver);
             register.register();
+        } else {
+            register.registerTransactionSupport();
         }
     }
 

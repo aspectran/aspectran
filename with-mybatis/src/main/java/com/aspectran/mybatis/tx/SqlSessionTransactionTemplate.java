@@ -16,30 +16,28 @@
 package com.aspectran.mybatis.tx;
 
 import com.aspectran.core.activity.Activity;
-import com.aspectran.core.activity.ActivityPerformException;
 import com.aspectran.core.activity.HintParameters;
-import com.aspectran.core.activity.InstantActivity;
 import com.aspectran.core.activity.InstantActivitySupport;
 import com.aspectran.mybatis.exception.MyBatisDataAccessException;
 import com.aspectran.mybatis.exception.MyBatisExceptionTranslator;
+import com.aspectran.mybatis.tx.TransactionContext.TransactionScope;
 import com.aspectran.utils.Assert;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.UndeclaredThrowableException;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
  * Template class that simplifies programmatic MyBatis transaction boundary and
  * propagation management within Aspectran applications.
  *
- * <p>Unlike default request-scoped AOP advice (which commits or rolls back only
+ * <p>Unlike request-scoped AOP advice (which commits or rolls back only
  * at the end of an {@link Activity}), {@code SqlSessionTransactionTemplate} establishes
- * explicit service-level or block-level transaction boundaries backed by
- * {@link InstantActivity}. This prevents long-lived database connection holding
- * before external I/O and enables independent transactions via
- * {@link TransactionPropagation#REQUIRES_NEW}.</p>
+ * lightweight service-level or block-level transaction boundaries backed by
+ * {@link TransactionScope} without instantiating a new {@code InstantActivity}.
+ * This prevents long-lived database connection holding before external I/O and
+ * enables independent transactions via {@link TransactionPropagation#REQUIRES_NEW}.</p>
  */
 public class SqlSessionTransactionTemplate extends InstantActivitySupport {
 
@@ -89,6 +87,27 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
     }
 
     /**
+     * Marks the active transaction scope or current activity transaction as rollback-only.
+     */
+    public void setRollbackOnly() {
+        TransactionContext.setRollbackOnly(getActivityContext());
+    }
+
+    /**
+     * Returns whether the active transaction scope or current activity transaction
+     * is marked rollback-only.
+     * @return {@code true} if marked rollback-only
+     */
+    public boolean isRollbackOnly() {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            return scope.isRollbackOnly();
+        }
+        Activity currentActivity = (hasCurrentActivity() ? getCurrentActivity() : null);
+        return TransactionContext.isRollbackOnly(currentActivity);
+    }
+
+    /**
      * Executes the given {@link TransactionCallback} using the {@link #getDefaultDefinition()
      * default transaction definition}.
      * @param <T> the result type
@@ -114,7 +133,10 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
         Assert.notNull(action, "action must not be null");
 
         Activity currentActivity = (hasCurrentActivity() ? getCurrentActivity() : null);
-        boolean existingTransaction = TransactionContext.isTransactionActive(currentActivity);
+        TransactionScope outerScope = TransactionContext.currentScope();
+        boolean existingTransaction = (outerScope != null ?
+                outerScope.isTransactional() :
+                TransactionContext.isActivityTransactionActive(currentActivity));
 
         return switch (definition.getPropagation()) {
             case MANDATORY -> {
@@ -122,28 +144,28 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
                     throw new IllegalStateException(
                             "No existing transaction found for transaction marked with propagation 'MANDATORY'");
                 }
-                yield joinExistingTransaction(currentActivity, definition, action);
+                yield joinExistingTransaction(outerScope, currentActivity, definition, action);
             }
             case NEVER -> {
                 if (existingTransaction) {
                     throw new IllegalStateException(
                             "Existing transaction found for transaction marked with propagation 'NEVER'");
                 }
-                yield executeInNewActivity(definition, false, action);
+                yield executeInNewScope(currentActivity, definition, false, action);
             }
-            case REQUIRES_NEW -> executeInNewActivity(definition, true, action);
-            case NOT_SUPPORTED -> executeInNewActivity(definition, false, action);
+            case REQUIRES_NEW -> executeInNewScope(currentActivity, definition, true, action);
+            case NOT_SUPPORTED -> executeInNewScope(currentActivity, definition, false, action);
             case SUPPORTS -> {
                 if (existingTransaction) {
-                    yield joinExistingTransaction(currentActivity, definition, action);
+                    yield joinExistingTransaction(outerScope, currentActivity, definition, action);
                 }
-                yield executeInNewActivity(definition, false, action);
+                yield executeInNewScope(currentActivity, definition, false, action);
             }
             case REQUIRED -> {
                 if (existingTransaction) {
-                    yield joinExistingTransaction(currentActivity, definition, action);
+                    yield joinExistingTransaction(outerScope, currentActivity, definition, action);
                 }
-                yield executeInNewActivity(definition, true, action);
+                yield executeInNewScope(currentActivity, definition, true, action);
             }
         };
     }
@@ -171,28 +193,32 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
     }
 
     @Nullable
-    private <T> T joinExistingTransaction(@NonNull Activity currentActivity,
+    private <T> T joinExistingTransaction(@Nullable TransactionScope outerScope,
+                                          @Nullable Activity currentActivity,
                                           @NonNull TransactionDefinition definition,
                                           @NonNull TransactionCallback<T> action) {
-        TransactionContext outerContext = currentActivity.getSetting(TransactionContext.TX_CONTEXT_SETTING);
-        boolean effectiveReadOnly = definition.isReadOnly() ||
-                (outerContext != null && outerContext.isReadOnly());
+        TransactionContext outerContext = (currentActivity != null ?
+                currentActivity.getSetting(TransactionContext.TX_CONTEXT_SETTING) : null);
+        boolean outerReadOnly = (outerScope != null ?
+                outerScope.isReadOnly() :
+                (outerContext != null && outerContext.isReadOnly()));
+        boolean effectiveReadOnly = definition.isReadOnly() || outerReadOnly;
         DefaultTransactionStatus status =
-                new DefaultTransactionStatus(currentActivity, false, effectiveReadOnly);
+                new DefaultTransactionStatus(outerScope, currentActivity, false, effectiveReadOnly);
 
         int pushedHintCount = 0;
-        if (definition.isReadOnly() && (outerContext == null || !outerContext.isReadOnly())) {
+        if (definition.isReadOnly() && !outerReadOnly && currentActivity != null) {
             pushedHintCount = currentActivity.pushHint(READ_ONLY_HINT);
         }
         try {
             T result = action.doInTransaction(status);
             if (status.isRollbackOnly()) {
-                TransactionContext.markRollbackOnly(currentActivity);
+                markRollbackOnly(outerScope, currentActivity);
             }
             return result;
         } catch (Throwable ex) {
             if (status.isRollbackOnly() || definition.rollbackOn(ex)) {
-                TransactionContext.markRollbackOnly(currentActivity);
+                markRollbackOnly(outerScope, currentActivity);
             }
             rethrow(translateIfPossible(ex));
             return null; // unreachable
@@ -204,60 +230,59 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
     }
 
     @Nullable
-    private <T> T executeInNewActivity(@NonNull TransactionDefinition definition,
-                                       boolean transactional,
-                                       @NonNull TransactionCallback<T> action) {
-        InstantActivity instantActivity = new InstantActivity(getActivityContext());
+    private <T> T executeInNewScope(@Nullable Activity currentActivity,
+                                    @NonNull TransactionDefinition definition,
+                                    boolean transactional,
+                                    @NonNull TransactionCallback<T> action) {
         boolean effectiveReadOnly = (!transactional || definition.isReadOnly());
-        TransactionContext txContext = new TransactionContext(
-                transactional, effectiveReadOnly, definition.getTimeoutSeconds(),
-                definition.getExecutorType(), definition.getIsolationLevel());
-        instantActivity.putSetting(TransactionContext.TX_CONTEXT_SETTING, txContext);
+        TransactionScope scope = TransactionContext.pushScope(
+                getActivityContext(),
+                currentActivity,
+                transactional,
+                effectiveReadOnly,
+                definition.getTimeoutSeconds(),
+                definition.getExecutorType(),
+                definition.getIsolationLevel());
 
-        AtomicReference<Throwable> noRollbackException = new AtomicReference<>();
-        T result;
+        DefaultTransactionStatus status =
+                new DefaultTransactionStatus(scope, currentActivity, transactional, effectiveReadOnly);
+
+        int pushedHintCount = 0;
+        if (effectiveReadOnly && currentActivity != null) {
+            pushedHintCount = currentActivity.pushHint(READ_ONLY_HINT);
+        }
+
         try {
-            result = instantActivity.perform(() -> {
-                DefaultTransactionStatus status =
-                        new DefaultTransactionStatus(instantActivity, transactional, effectiveReadOnly);
-                int pushedHintCount = 0;
-                if (effectiveReadOnly) {
-                    pushedHintCount = instantActivity.pushHint(READ_ONLY_HINT);
-                }
-                try {
-                    T res = action.doInTransaction(status);
-                    txContext.checkTimeout();
-                    if (status.isRollbackOnly() || txContext.isRollbackOnly()) {
-                        TransactionContext.markRollbackOnly(instantActivity);
-                    }
-                    return res;
-                } catch (Throwable ex) {
-                    if (!status.isRollbackOnly() && !txContext.isRollbackOnly() && !definition.rollbackOn(ex)) {
-                        noRollbackException.set(ex);
-                        return null;
-                    }
-                    TransactionContext.markRollbackOnly(instantActivity);
-                    if (ex instanceof Exception e) {
-                        throw e;
-                    }
-                    throw new UndeclaredThrowableException(ex);
-                } finally {
-                    if (pushedHintCount > 0) {
-                        instantActivity.popHint(pushedHintCount);
-                    }
-                }
-            });
-        } catch (ActivityPerformException e) {
-            Throwable cause = unwrapPerformException(e);
-            rethrow(translateIfPossible(cause));
+            T result = action.doInTransaction(status);
+            if (status.isRollbackOnly() || scope.isRollbackOnly()) {
+                scope.rollbackAll();
+            } else {
+                scope.commitAll();
+            }
+            return result;
+        } catch (Throwable ex) {
+            if (!status.isRollbackOnly() && !scope.isRollbackOnly() && !definition.rollbackOn(ex)) {
+                scope.commitAll();
+            } else {
+                scope.rollbackAll();
+            }
+            rethrow(translateIfPossible(ex));
             return null; // unreachable
+        } finally {
+            if (pushedHintCount > 0) {
+                currentActivity.popHint(pushedHintCount);
+            }
+            scope.closeAll();
+            TransactionContext.popScope(scope);
         }
+    }
 
-        Throwable suppressedRollbackEx = noRollbackException.get();
-        if (suppressedRollbackEx != null) {
-            rethrow(translateIfPossible(suppressedRollbackEx));
+    private static void markRollbackOnly(@Nullable TransactionScope scope, @Nullable Activity activity) {
+        if (scope != null) {
+            scope.markRollbackOnly();
+        } else {
+            TransactionContext.markRollbackOnly(activity);
         }
-        return result;
     }
 
     private @NonNull Throwable translateIfPossible(@NonNull Throwable ex) {
@@ -268,15 +293,6 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
             }
         }
         return ex;
-    }
-
-    private static @NonNull Throwable unwrapPerformException(@NonNull ActivityPerformException e) {
-        Throwable cause = e.getCause();
-        while (cause != null && (cause instanceof UndeclaredThrowableException ||
-                cause instanceof ActivityPerformException) && cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return (cause != null ? cause : e);
     }
 
     private static void rethrow(@NonNull Throwable ex) {
@@ -299,6 +315,10 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
 
     private static final class DefaultTransactionStatus implements TransactionStatus {
 
+        @Nullable
+        private final TransactionScope scope;
+
+        @Nullable
         private final Activity activity;
 
         private final boolean newTransaction;
@@ -307,9 +327,11 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
 
         private boolean rollbackOnly;
 
-        DefaultTransactionStatus(@NonNull Activity activity,
+        DefaultTransactionStatus(@Nullable TransactionScope scope,
+                                 @Nullable Activity activity,
                                  boolean newTransaction,
                                  boolean readOnly) {
+            this.scope = scope;
             this.activity = activity;
             this.newTransaction = newTransaction;
             this.readOnly = readOnly;
@@ -327,18 +349,28 @@ public class SqlSessionTransactionTemplate extends InstantActivitySupport {
 
         @Override
         public boolean isRollbackOnly() {
-            return (rollbackOnly || TransactionContext.isRollbackOnly(activity));
+            if (rollbackOnly) {
+                return true;
+            }
+            if (scope != null) {
+                return scope.isRollbackOnly();
+            }
+            return TransactionContext.isRollbackOnly(activity);
         }
 
         @Override
         public void setRollbackOnly() {
             this.rollbackOnly = true;
-            TransactionContext.markRollbackOnly(activity);
+            markRollbackOnly(scope, activity);
         }
 
         @Override
         public void flush() {
-            TransactionContext.flush(activity);
+            if (scope != null) {
+                scope.flushAll();
+            } else {
+                TransactionContext.flush(activity);
+            }
         }
 
     }

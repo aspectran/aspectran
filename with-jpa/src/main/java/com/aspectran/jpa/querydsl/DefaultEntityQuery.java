@@ -57,7 +57,8 @@ public class DefaultEntityQuery extends AbstractEntityQuery implements Initializ
 
     @Override
     public void initialize() {
-        registerEntityManagerAdvice(txAspectId, getEntityManagerFactoryBeanId(), isReadOnly(), null, null);
+        registerEntityManagerAdvice(txAspectId, getEntityManagerFactoryBeanId(),
+                isReadOnly(), null, null);
         setInitialized(true);
     }
 

@@ -44,16 +44,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Future;
 
 /**
  * Base support class for bean proxies that apply Aspectran AOP advice.
- * This class handles the core logic of intercepting method invocations,
+ * <p>This class handles the core logic of intercepting method invocations,
  * applying relevant advice (before, after, thrown, finally), and managing
- * synchronous and asynchronous executions.
+ * synchronous and asynchronous executions.</p>
  *
  * <p>Created: 2017. 1. 27.</p>
  */
@@ -65,23 +69,29 @@ public abstract class AbstractBeanProxy {
 
     private final AspectRuleRegistry aspectRuleRegistry;
 
-    private Map<Method, List<HintParameters>> methodHints;
+    @Nullable
+    private final Map<Method, List<HintParameters>> methodHints;
+
+    private final ConcurrentMap<Method, MethodProfile> methodProfileCache = new ConcurrentHashMap<>();
 
     /**
      * Creates a new AbstractBeanProxy.
      * @param context the activity context
      */
     public AbstractBeanProxy(@NonNull ActivityContext context) {
-        this.context = context;
-        this.aspectRuleRegistry = context.getAspectRuleRegistry();
+        this(context, null);
     }
 
     /**
-     * Sets the collected hints for methods.
-     * @param methodHints the map of method hints
+     * Creates a new AbstractBeanProxy with pre-scanned method hints.
+     * @param context the activity context
+     * @param methodHints the map of method hints, or {@code null} if none
      */
-    protected void setMethodHints(Map<Method, List<HintParameters>> methodHints) {
-        this.methodHints = methodHints;
+    public AbstractBeanProxy(@NonNull ActivityContext context,
+                             @Nullable Map<Method, List<HintParameters>> methodHints) {
+        this.context = context;
+        this.aspectRuleRegistry = context.getAspectRuleRegistry();
+        this.methodHints = (methodHints != null && !methodHints.isEmpty() ? methodHints : null);
     }
 
     /**
@@ -102,9 +112,55 @@ public abstract class AbstractBeanProxy {
      */
     protected Object invoke(@NonNull Method method, Object[] args, @NonNull SuperInvoker superInvoker)
             throws Exception {
-        if (isAdvisableMethod(method)) {
+        return invoke(this, method, args, superInvoker);
+    }
+
+    /**
+     * Intercepts a method invocation, applying registered {@link BeanMethodInterceptor}s,
+     * AOP advice (for {@link Advisable} or {@link Async} methods), and method hints.
+     * @param target the target bean or proxy instance
+     * @param method the method being invoked
+     * @param args the arguments to the method
+     * @param superInvoker a callback to invoke the original (super) method
+     * @return the result of the method invocation
+     * @throws Exception if the invocation fails
+     */
+    protected Object invoke(
+            @NonNull Object target, @NonNull Method method, Object[] args,
+            @NonNull SuperInvoker superInvoker) throws Exception {
+        MethodProfile profile = resolveMethodProfile(method);
+        List<BeanMethodInterceptor> interceptors = profile.interceptors();
+        if (interceptors.isEmpty()) {
+            return invokeCore(method, args, superInvoker, profile, true);
+        }
+
+        List<HintParameters> hints = profile.hints();
+        Activity hintActivity = null;
+        int pushedCount = 0;
+        if (hints != null && context.hasCurrentActivity()) {
+            hintActivity = context.getCurrentActivity();
+            pushedCount = hintActivity.pushHint(hints);
+        }
+        try {
+            Class<?> targetClass = getBeanRule().getTargetBeanClass();
+            MethodInvocation chain = new InterceptorChain(
+                    this, context, getBeanRule(), target, targetClass, method, args,
+                    profile, superInvoker, interceptors, pushedCount == 0);
+            return chain.proceed();
+        } finally {
+            if (pushedCount > 0) {
+                hintActivity.popHint(pushedCount);
+            }
+        }
+    }
+
+    private Object invokeCore(
+            @NonNull Method method, Object[] args, @NonNull SuperInvoker superInvoker,
+            @NonNull MethodProfile profile, boolean applyMethodHints) throws Exception {
+        if (profile.advisable()) {
             Activity activity = (context.hasCurrentActivity() ? context.getCurrentActivity() : null);
-            if (activity == null && !method.isAnnotationPresent(Async.class)) {
+            Async async = profile.async();
+            if (activity == null && async == null) {
                 String beanId = getBeanRule().getId();
                 String className = getBeanRule().getClassName();
                 String methodName = method.getName();
@@ -113,45 +169,161 @@ public abstract class AbstractBeanProxy {
                     throw new NoActivityStateException();
                 }
             }
-            return invoke(method, args, superInvoker, activity);
+            if (async != null) {
+                return invokeAsync(method, args, superInvoker, profile, async, activity);
+            } else {
+                return invokeSync(method, superInvoker, profile, activity, null, applyMethodHints);
+            }
         }
-        if (methodHints != null) {
-            List<HintParameters> hints = methodHints.get(method);
-            if (hints != null) {
-                Activity activity = (context.hasCurrentActivity() ? context.getCurrentActivity() : null);
-                if (activity != null) {
-                    int pushedCount = activity.pushHint(hints);
-                    try {
-                        return superInvoker.invoke();
-                    } finally {
-                        activity.popHint(pushedCount);
-                    }
+        if (applyMethodHints && profile.hints() != null) {
+            Activity activity = (context.hasCurrentActivity() ? context.getCurrentActivity() : null);
+            if (activity != null) {
+                int pushedCount = activity.pushHint(profile.hints());
+                try {
+                    return superInvoker.invoke();
+                } finally {
+                    activity.popHint(pushedCount);
                 }
             }
         }
         return superInvoker.invoke();
     }
 
-    /**
-     * Determines whether to execute the method synchronously or asynchronously
-     * based on the presence of the {@link Async} annotation.
-     * @param method the method being invoked
-     * @param args the arguments to the method
-     * @param superInvoker a callback to invoke the original method
-     * @param activity the current activity, or null if none exists
-     * @return the result of the method invocation, which may be a {@link Future} for async calls
-     * @throws Exception if the invocation fails
-     */
-    @Nullable
-    private Object invoke(
-            @NonNull Method method, Object[] args, SuperInvoker superInvoker,
-            @Nullable Activity activity) throws Exception {
-        Async async = method.getAnnotation(Async.class);
-        if (async != null) {
-            return invokeAsync(method, args, superInvoker, async, activity);
-        } else {
-            return invokeSync(method, superInvoker, activity, null);
+    @NonNull
+    private MethodProfile resolveMethodProfile(@NonNull Method method) {
+        List<BeanMethodInterceptor> all = context.getBeanMethodInterceptors();
+        MethodProfile cached = methodProfileCache.get(method);
+        if (cached != null && cached.sourceInterceptors() == all) {
+            return cached;
         }
+        Async async;
+        boolean advisable;
+        List<HintParameters> hints;
+        if (cached != null) {
+            async = cached.async();
+            advisable = cached.advisable();
+            hints = cached.hints();
+        } else {
+            async = method.getAnnotation(Async.class);
+            advisable = (async != null || method.isAnnotationPresent(Advisable.class));
+            hints = (methodHints != null ? methodHints.get(method) : null);
+        }
+        List<BeanMethodInterceptor> interceptors = matchInterceptors(method, all);
+        MethodProfile profile = new MethodProfile(advisable, async, hints, all, interceptors);
+        methodProfileCache.put(method, profile);
+        return profile;
+    }
+
+    @NonNull
+    private List<BeanMethodInterceptor> matchInterceptors(
+            @NonNull Method method,
+            @NonNull List<BeanMethodInterceptor> all) {
+        if (all.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Class<?> targetClass = getBeanRule().getTargetBeanClass();
+        List<BeanMethodInterceptor> matched = null;
+        for (BeanMethodInterceptor interceptor : all) {
+            if (interceptor.supports(targetClass, method)) {
+                if (matched == null) {
+                    matched = new ArrayList<>(2);
+                }
+                matched.add(interceptor);
+            }
+        }
+        return (matched != null ? Collections.unmodifiableList(matched) : Collections.emptyList());
+    }
+
+    private record MethodProfile(
+            boolean advisable,
+            @Nullable Async async,
+            @Nullable List<HintParameters> hints,
+            List<BeanMethodInterceptor> sourceInterceptors,
+            List<BeanMethodInterceptor> interceptors) {
+    }
+
+    private static final class InterceptorChain implements MethodInvocation {
+
+        private final AbstractBeanProxy proxy;
+        private final ActivityContext activityContext;
+        private final BeanRule beanRule;
+        private final Object target;
+        private final Class<?> targetClass;
+        private final Method method;
+        private final Object[] arguments;
+        private final MethodProfile profile;
+        private final SuperInvoker superInvoker;
+        private final List<BeanMethodInterceptor> interceptors;
+        private final boolean applyMethodHints;
+        private int index;
+
+        private InterceptorChain(AbstractBeanProxy proxy,
+                                 ActivityContext activityContext,
+                                 BeanRule beanRule,
+                                 Object target,
+                                 Class<?> targetClass,
+                                 Method method,
+                                 Object[] arguments,
+                                 MethodProfile profile,
+                                 SuperInvoker superInvoker,
+                                 List<BeanMethodInterceptor> interceptors,
+                                 boolean applyMethodHints) {
+            this.proxy = proxy;
+            this.activityContext = activityContext;
+            this.beanRule = beanRule;
+            this.target = target;
+            this.targetClass = targetClass;
+            this.method = method;
+            this.arguments = arguments;
+            this.profile = profile;
+            this.superInvoker = superInvoker;
+            this.interceptors = interceptors;
+            this.applyMethodHints = applyMethodHints;
+        }
+
+        @Override
+        @NonNull
+        public ActivityContext getActivityContext() {
+            return activityContext;
+        }
+
+        @Override
+        @NonNull
+        public BeanRule getBeanRule() {
+            return beanRule;
+        }
+
+        @Override
+        @NonNull
+        public Object getTarget() {
+            return target;
+        }
+
+        @Override
+        @NonNull
+        public Class<?> getTargetClass() {
+            return targetClass;
+        }
+
+        @Override
+        @NonNull
+        public Method getMethod() {
+            return method;
+        }
+
+        @Override
+        public Object[] getArguments() {
+            return arguments;
+        }
+
+        @Override
+        public Object proceed() throws Exception {
+            if (index < interceptors.size()) {
+                return interceptors.get(index++).invoke(this);
+            }
+            return proxy.invokeCore(method, arguments, superInvoker, profile, applyMethodHints);
+        }
+
     }
 
     /**
@@ -161,6 +333,7 @@ public abstract class AbstractBeanProxy {
      * @param method the method to invoke asynchronously
      * @param args the method arguments
      * @param superInvoker a callback to invoke the original method
+     * @param profile the cached method profile
      * @param async the {@link Async} annotation instance
      * @param activity the current activity
      * @return a {@link Future} representing the result of the async computation, or null for void methods
@@ -169,7 +342,7 @@ public abstract class AbstractBeanProxy {
     @Nullable
     private Object invokeAsync(
             @NonNull Method method, Object[] args, SuperInvoker superInvoker,
-            Async async, @Nullable Activity activity) throws Exception {
+            @NonNull MethodProfile profile, Async async, @Nullable Activity activity) throws Exception {
         AsyncTaskExecutor executor = findAsyncExecutor(async);
         if (method.getReturnType() != Void.TYPE && !Future.class.isAssignableFrom(method.getReturnType())) {
             throw new AsyncExecutionException("Cannot use @Async on a method that does not return void or Future: " + method);
@@ -177,7 +350,7 @@ public abstract class AbstractBeanProxy {
         if (method.getReturnType() == Void.TYPE) {
             executor.execute(() -> {
                 try {
-                    invokeAsync(method, args, superInvoker, activity, executor);
+                    invokeAsync(method, args, superInvoker, profile, activity, executor);
                 } catch (Exception e) {
                     // The exception is handled by the uncaught exception handler, so no need to rethrow.
                 }
@@ -186,7 +359,7 @@ public abstract class AbstractBeanProxy {
         } else {
             return executor.submit(() -> {
                 try {
-                    return invokeAsync(method, args, superInvoker, activity, executor);
+                    return invokeAsync(method, args, superInvoker, profile, activity, executor);
                 } catch (Exception e) {
                     throw new CompletionException(e);
                 }
@@ -201,6 +374,7 @@ public abstract class AbstractBeanProxy {
      * @param method the method to invoke
      * @param args the method arguments
      * @param superInvoker a callback to invoke the original method
+     * @param profile the cached method profile
      * @param activity the original activity from the calling thread
      * @param executor the async task executor
      * @return the result of the method invocation
@@ -208,7 +382,8 @@ public abstract class AbstractBeanProxy {
      */
     private Object invokeAsync(
             @NonNull Method method, Object[] args, SuperInvoker superInvoker,
-            @Nullable Activity activity, AsyncTaskExecutor executor) throws Exception {
+            @NonNull MethodProfile profile, @Nullable Activity activity,
+            AsyncTaskExecutor executor) throws Exception {
         return ThreadContextHelper.call(context.getClassLoader(), () -> {
             try {
                 final Activity proxyActivity;
@@ -216,11 +391,11 @@ public abstract class AbstractBeanProxy {
                 if (activity == null) {
                     // When there is no parent activity, the proxy activity itself becomes the execution subject.
                     proxyActivity = new ProxyActivity(context);
-                    result = proxyActivity.perform(() -> invokeSync(method, superInvoker, proxyActivity, null));
+                    result = proxyActivity.perform(() -> invokeSync(method, superInvoker, profile, proxyActivity, null, true));
                 } else {
                     // The proxy activity serves only as a wrapper, and the actual execution subject is the parent activity.
                     proxyActivity = new ProxyActivity(activity);
-                    result = proxyActivity.perform(() -> invokeSync(method, superInvoker, activity, proxyActivity));
+                    result = proxyActivity.perform(() -> invokeSync(method, superInvoker, profile, activity, proxyActivity, true));
                 }
                 if (result instanceof Future<?> future) {
                     return future.get();
@@ -246,21 +421,24 @@ public abstract class AbstractBeanProxy {
      * as well as exception handling advice.
      * @param method the method to invoke
      * @param superInvoker a callback to invoke the original method
+     * @param profile the cached method profile
      * @param activity the current activity
+     * @param proxyActivity the wrapping proxy activity for async executions, or null
+     * @param applyMethodHints whether method hints should be pushed onto the activity
      * @return the result of the method invocation
      * @throws Exception if the invocation or advice execution fails
      */
     @Nullable
     private Object invokeSync(
-            @NonNull Method method, SuperInvoker superInvoker,
-            @Nullable Activity activity, @Nullable Activity proxyActivity) throws Exception {
+            @NonNull Method method, SuperInvoker superInvoker, @NonNull MethodProfile profile,
+            @Nullable Activity activity, @Nullable Activity proxyActivity,
+            boolean applyMethodHints) throws Exception {
         if (activity == null) {
             return superInvoker.invoke();
         }
 
-        List<HintParameters> hints = (methodHints != null ? methodHints.get(method) : null);
         Activity activityToUse = (proxyActivity != null ? proxyActivity : activity);
-        int pushedCount = activityToUse.pushHint(hints);
+        int pushedCount = (applyMethodHints ? activityToUse.pushHint(profile.hints()) : 0);
 
         try {
             String beanId = getBeanRule().getId();
@@ -376,16 +554,6 @@ public abstract class AbstractBeanProxy {
             return activity.isResponseReserved();
         }
         return false;
-    }
-
-    /**
-     * Checks if a method is marked as advisable (i.e., eligible for AOP interception).
-     * A method is advisable if it is annotated with {@link Advisable} or {@link Async}.
-     * @param method the method to check
-     * @return true if the method is advisable, false otherwise
-     */
-    private boolean isAdvisableMethod(@NonNull Method method) {
-        return (method.isAnnotationPresent(Advisable.class) || method.isAnnotationPresent(Async.class));
     }
 
     /**

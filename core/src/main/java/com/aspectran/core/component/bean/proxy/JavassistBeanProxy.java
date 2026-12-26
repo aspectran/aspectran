@@ -22,6 +22,7 @@ import com.aspectran.utils.ExceptionUtils;
 import javassist.util.proxy.MethodHandler;
 import javassist.util.proxy.ProxyFactory;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -39,9 +40,12 @@ public class JavassistBeanProxy extends AbstractBeanProxy implements MethodHandl
      * Creates a new JavassistBeanProxy.
      * @param context the activity context
      * @param beanRule the bean rule for which the proxy is being created
+     * @param methodHints the pre-scanned method hints, or {@code null} if none
      */
-    private JavassistBeanProxy(@NonNull ActivityContext context, @NonNull BeanRule beanRule) {
-        super(context);
+    private JavassistBeanProxy(@NonNull ActivityContext context,
+                               @NonNull BeanRule beanRule,
+                               @Nullable Map<Method, List<HintParameters>> methodHints) {
+        super(context, methodHints);
         this.beanRule = beanRule;
     }
 
@@ -59,7 +63,7 @@ public class JavassistBeanProxy extends AbstractBeanProxy implements MethodHandl
                 throw ExceptionUtils.getCause(e);
             }
         };
-        return invoke(overridden, args, superInvoker);
+        return invoke(self, overridden, args, superInvoker);
     }
 
     /**
@@ -75,9 +79,8 @@ public class JavassistBeanProxy extends AbstractBeanProxy implements MethodHandl
         try {
             ProxyFactory proxyFactory = new ProxyFactory();
             proxyFactory.setSuperclass(beanRule.getBeanClass());
-            JavassistBeanProxy methodHandler = new JavassistBeanProxy(context, beanRule);
             Map<Method, List<HintParameters>> methodHints = ProxyHintScanner.scan(beanRule);
-            methodHandler.setMethodHints(methodHints);
+            JavassistBeanProxy methodHandler = new JavassistBeanProxy(context, beanRule, methodHints);
             return proxyFactory.create(argTypes, args, methodHandler);
         } catch (Exception e) {
             if (e instanceof NoSuchMethodException) {

@@ -30,6 +30,7 @@ import com.aspectran.core.context.rule.PointcutRule;
 import com.aspectran.core.context.rule.type.JoinpointTargetType;
 import com.aspectran.core.context.rule.type.PointcutType;
 import com.aspectran.mybatis.routing.RoutingSqlSessionAgent;
+import com.aspectran.mybatis.tx.MyBatisTransactionalInterceptor;
 import com.aspectran.mybatis.tx.TransactionContext;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ToStringBuilder;
@@ -37,11 +38,13 @@ import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.ibatis.session.TransactionIsolationLevel;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 /**
@@ -280,27 +283,7 @@ public class SqlSessionAdviceRegister {
         beforeAdviceRule.setAdviceAction(new Executable() {
             @Override
             public Object execute(Activity activity) throws Exception {
-                SqlSessionAdvice sqlSessionAdvice = (sqlSessionFactoryResolver != null ?
-                        new SqlSessionAdvice(() -> sqlSessionFactoryResolver.apply(activity)) :
-                        new SqlSessionAdvice(fixedFactory));
-                if (executorType != null) {
-                    sqlSessionAdvice.setExecutorType(executorType);
-                }
-                if (isolationLevel != null) {
-                    sqlSessionAdvice.setIsolationLevel(isolationLevel);
-                }
-                if (autoCommit) {
-                    sqlSessionAdvice.setAutoCommit(true);
-                }
-                if (readOnly) {
-                    sqlSessionAdvice.setReadOnly(true);
-                }
-                if (readOnlyRollbackOnClose) {
-                    sqlSessionAdvice.setReadOnlyRollbackOnClose(true);
-                }
-                if (timeoutSeconds > 0) {
-                    sqlSessionAdvice.setTimeoutSeconds(timeoutSeconds);
-                }
+                SqlSessionAdvice sqlSessionAdvice = createSqlSessionAdvice(activity, fixedFactory);
                 TransactionContext.onAdviceCreated(activity, sqlSessionAdvice);
                 return sqlSessionAdvice;
             }
@@ -310,6 +293,8 @@ public class SqlSessionAdviceRegister {
                 tsb.append("sqlSession", sqlSessionDesc);
             }
         });
+
+        registerTransactionSupport(fixedFactory);
 
         AdviceRule afterAdviceRule = aspectRule.newAfterAdviceRule();
         afterAdviceRule.setAdviceAction("SqlSessionAdvice.commit()", activity -> {
@@ -349,6 +334,77 @@ public class SqlSessionAdviceRegister {
             tsb.append("sqlSessionFactoryBeanId", sqlSessionFactoryBeanId);
             throw new RuntimeException(tsb.toString(), e);
         }
+    }
+
+    /**
+     * Registers the {@link SqlSessionAdvice} factory and {@link MyBatisTransactionalInterceptor}
+     * on the {@link ActivityContext} without registering an {@link AspectRule}.
+     * <p>This is invoked when a custom {@code AspectRule} for {@code txAspectId} is
+     * already present so that {@link com.aspectran.mybatis.tx.SqlSessionTransactionTemplate}
+     * and {@link com.aspectran.mybatis.tx.Transactional} continue to work seamlessly.</p>
+     */
+    public void registerTransactionSupport() {
+        registerTransactionSupport(null);
+    }
+
+    private void registerTransactionSupport(@Nullable SqlSessionFactory fixedFactory) {
+        Assert.notNull(txAspectId, "txAspectId must not be null");
+        if (!TransactionContext.hasAdviceFactory(activityContext, txAspectId)) {
+            Function<Activity, SqlSessionAdvice> factory;
+            if (sqlSessionFactoryResolver != null || fixedFactory != null) {
+                factory = activity -> createSqlSessionAdvice(activity, fixedFactory);
+            } else {
+                AtomicReference<SqlSessionFactory> lazyFactory = new AtomicReference<>();
+                factory = activity -> createLazySqlSessionAdvice(lazyFactory);
+            }
+            TransactionContext.registerAdviceFactory(activityContext, txAspectId, factory);
+        }
+        MyBatisTransactionalInterceptor.registerIfAbsent(activityContext);
+    }
+
+    @NonNull
+    private SqlSessionAdvice createSqlSessionAdvice(@Nullable Activity activity,
+                                                    @Nullable SqlSessionFactory fixedFactory) {
+        SqlSessionAdvice sqlSessionAdvice = (sqlSessionFactoryResolver != null ?
+                new SqlSessionAdvice(() -> sqlSessionFactoryResolver.apply(activity)) :
+                new SqlSessionAdvice(fixedFactory));
+        return applyAdviceSettings(sqlSessionAdvice);
+    }
+
+    @NonNull
+    private SqlSessionAdvice createLazySqlSessionAdvice(@NonNull AtomicReference<SqlSessionFactory> lazyFactory) {
+        SqlSessionAdvice sqlSessionAdvice = new SqlSessionAdvice(() -> {
+            SqlSessionFactory factory = lazyFactory.get();
+            if (factory == null) {
+                factory = resolveSqlSessionFactory();
+                lazyFactory.compareAndSet(null, factory);
+            }
+            return factory;
+        });
+        return applyAdviceSettings(sqlSessionAdvice);
+    }
+
+    @NonNull
+    private SqlSessionAdvice applyAdviceSettings(@NonNull SqlSessionAdvice sqlSessionAdvice) {
+        if (executorType != null) {
+            sqlSessionAdvice.setExecutorType(executorType);
+        }
+        if (isolationLevel != null) {
+            sqlSessionAdvice.setIsolationLevel(isolationLevel);
+        }
+        if (autoCommit) {
+            sqlSessionAdvice.setAutoCommit(true);
+        }
+        if (readOnly) {
+            sqlSessionAdvice.setReadOnly(true);
+        }
+        if (readOnlyRollbackOnClose) {
+            sqlSessionAdvice.setReadOnlyRollbackOnClose(true);
+        }
+        if (timeoutSeconds > 0) {
+            sqlSessionAdvice.setTimeoutSeconds(timeoutSeconds);
+        }
+        return sqlSessionAdvice;
     }
 
     private SqlSessionFactory resolveSqlSessionFactory() {

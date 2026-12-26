@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE aspectran PUBLIC "-//ASPECTRAN//DTD Aspectran 9.0//EN"
+        "https://aspectran.com/dtd/aspectran-9.dtd">
+<aspectran>
+
+    <append resource="com/aspectran/jpa/test/db/db-rules.xml"/>
+
+    <bean id="customEmAdvice" class="com.aspectran.jpa.EntityManagerAdvice" scope="prototype">
+        <argument>#{entityManagerFactory}</argument>
+    </bean>
+
+    <aspect id="singleTxAspect">
+        <joinpoint>
+            pointcut: {
+                +: **@singleEntityManager
+            }
+        </joinpoint>
+        <advice bean="customEmAdvice">
+            <before>
+                <invoke method="open"/>
+            </before>
+            <after>
+                <invoke method="commit"/>
+            </after>
+            <finally>
+                <invoke method="close"/>
+            </finally>
+        </advice>
+    </aspect>
+
+    <bean id="singleEntityManager" class="com.aspectran.jpa.DefaultEntityManagerAgent">
+        <argument>singleTxAspect</argument>
+        <property name="targetBeanId">singleEntityManager</property>
+        <property name="entityManagerFactoryBeanId">entityManagerFactory</property>
+    </bean>
+
+    <bean id="singleDao" class="com.aspectran.jpa.test.routing.dao.JpaTestDao">
+        <argument>#{singleEntityManager}</argument>
+    </bean>
+
+    <aspect id="customOnlyTxAspect">
+        <joinpoint>
+            pointcut: {
+                +: **@customOnlyEntityManager
+            }
+        </joinpoint>
+        <advice bean="customEmAdvice">
+            <before>
+                <invoke method="open"/>
+            </before>
+            <after>
+                <invoke method="commit"/>
+            </after>
+            <finally>
+                <invoke method="close"/>
+            </finally>
+        </advice>
+    </aspect>
+
+    <!-- Intentionally omits entityManagerFactoryBeanId to verify lazy resolution when custom aspect exists -->
+    <bean id="customOnlyEntityManager" class="com.aspectran.jpa.DefaultEntityManagerAgent">
+        <argument>customOnlyTxAspect</argument>
+        <property name="targetBeanId">customOnlyEntityManager</property>
+    </bean>
+
+</aspectran>

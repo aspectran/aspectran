@@ -17,6 +17,7 @@ package com.aspectran.core.component.bean;
 
 import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.event.EventListenerRegistry;
+import com.aspectran.core.component.bean.proxy.BeanMethodInterceptor;
 import com.aspectran.core.component.bean.scope.ConcurrentScope;
 import com.aspectran.core.component.bean.scope.RequestScope;
 import com.aspectran.core.component.bean.scope.Scope;
@@ -144,7 +145,7 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
         RequestScope requestScope = getRequestScope();
         if (requestScope == null) {
             Activity activity = getActivityContext().getAvailableActivity();
-            if (activity != null && activity.getMode() == Activity.Mode.PROXY) {
+            if (activity.getMode() == Activity.Mode.PROXY) {
                 throw new UnsupportedBeanScopeException(ScopeType.REQUEST, beanRule,
                         "request-scoped beans cannot be accessed inside a proxy/async activity");
             }
@@ -331,7 +332,7 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
     @Nullable
     private RequestScope getRequestScope() {
         Activity activity = getActivityContext().getAvailableActivity();
-        if (activity != null  && activity.getRequestAdapter() != null) {
+        if (activity.getRequestAdapter() != null) {
             return activity.getRequestAdapter().getRequestScope();
         } else {
             return null;
@@ -345,7 +346,7 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
     @Nullable
     private SessionScope getSessionScope() {
         Activity activity = getActivityContext().getAvailableActivity();
-        if (activity != null && activity.hasSessionAdapter()) {
+        if (activity.hasSessionAdapter()) {
             return activity.getSessionAdapter().getSessionScope(true);
         } else {
             return null;
@@ -357,6 +358,9 @@ abstract class AbstractBeanRegistry extends AbstractBeanFactory implements BeanR
         Object bean = super.createBean(beanRule, scope);
         if (beanRule.isSingleton()) {
             eventListenerRegistry.registerListener(bean);
+            if (bean instanceof BeanMethodInterceptor interceptor) {
+                getActivityContext().addBeanMethodInterceptor(interceptor);
+            }
         }
         return bean;
     }

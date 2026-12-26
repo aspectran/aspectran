@@ -15,16 +15,16 @@
  */
 /**
  * Core infrastructure for Aspectran's bean model.
- * <p>
- * Aspectran beans are similar to Spring Beans and support:
- * </p>
+ *
+ * <p>Aspectran beans are similar to Spring Beans and support:
  * <ul>
  *   <li>Automatic component scanning</li>
  *   <li>Annotation- and XML-based configuration</li>
  *   <li>Proxy beans for AOP and interception</li>
  *   <li>Multiple bean scopes (singleton, session, request, etc.)</li>
  * </ul>
- * This package provides the registry, factory utilities, and exceptions used
+ *
+ * <p>This package provides the registry, factory utilities, and exceptions used
  * by the container.
  */
 package com.aspectran.core.component.bean;

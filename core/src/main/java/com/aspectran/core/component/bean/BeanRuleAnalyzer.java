@@ -29,12 +29,18 @@ import com.aspectran.utils.cache.ConcurrentReferenceCache;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Analyzes {@link com.aspectran.core.context.rule.BeanRule} metadata to
@@ -49,8 +55,11 @@ public class BeanRuleAnalyzer {
 
     public static final Class<?>[] TRANSLET_ACTION_PARAMETER_TYPES = { Translet.class };
 
-    private static final Cache<Class<?>, List<Method>> advisableMethodsCache =
-            new ConcurrentReferenceCache<>(BeanRuleAnalyzer::resolveAdvisableMethods);
+    private static final Cache<Class<?>, ClassProxyInfo> classProxyInfoCache =
+            new ConcurrentReferenceCache<>(BeanRuleAnalyzer::resolveClassProxyInfo);
+
+    private static final Cache<Class<? extends Annotation>, Boolean> advisableMetaCache =
+            new ConcurrentReferenceCache<>(annType -> annType.isAnnotationPresent(Advisable.class));
 
     @Nullable
     static Class<?> resolveBeanClass(@NonNull BeanRule beanRule) throws BeanRuleException {
@@ -220,16 +229,12 @@ public class BeanRuleAnalyzer {
      */
     public static void determineProxyBean(@NonNull BeanRule beanRule) {
         if (beanRule.getProxied() == null) {
-            if (!beanRule.isFactoryable() && !getAdvisableMethods(beanRule).isEmpty()) {
-                beanRule.setProxied(true);
-                return;
-            }
-            for (Method method : beanRule.getTargetBeanClass().getMethods()) {
-                if (method.isAnnotationPresent(Async.class) ||
-                        method.isAnnotationPresent(Hint.class) ||
-                        method.isAnnotationPresent(Hints.class)) {
+            Class<?> targetClass = beanRule.getTargetBeanClass();
+            if (targetClass != null) {
+                ClassProxyInfo info = classProxyInfoCache.get(targetClass);
+                if (info.hasMethodHintsOrAsync() ||
+                        (!beanRule.isFactoryable() && info.interceptable())) {
                     beanRule.setProxied(true);
-                    return;
                 }
             }
         }
@@ -241,33 +246,131 @@ public class BeanRuleAnalyzer {
      * @return a list of advisable methods
      */
     public static List<Method> getAdvisableMethods(@NonNull BeanRule beanRule) {
-        return advisableMethodsCache.get(beanRule.getTargetBeanClass());
+        Class<?> targetClass = beanRule.getTargetBeanClass();
+        return (targetClass != null ? classProxyInfoCache.get(targetClass).advisableMethods() : Collections.emptyList());
     }
 
     @NonNull
-    private static List<Method> resolveAdvisableMethods(@NonNull Class<?> beanClass) {
-        List<Method> advisableMethods = new ArrayList<>();
+    private static ClassProxyInfo resolveClassProxyInfo(@NonNull Class<?> beanClass) {
+        if (isSystemClass(beanClass)) {
+            return ClassProxyInfo.EMPTY;
+        }
+
+        List<Method> advisableMethods = null;
+        boolean interceptable = false;
+        boolean hasMethodHintsOrAsync = false;
+        Deque<Class<?>> ifaceQueue = null;
+
         Class<?> currentClass = beanClass;
-        while (currentClass != null && currentClass != Object.class) {
+        while (currentClass != null && currentClass != Object.class && !isSystemClass(currentClass)) {
+            if (!interceptable && hasAdvisableAnnotation(currentClass)) {
+                interceptable = true;
+            }
             for (Method method : currentClass.getDeclaredMethods()) {
-                if (method.isAnnotationPresent(Advisable.class)) {
-                    advisableMethods.add(method);
+                Annotation[] anns = method.getDeclaredAnnotations();
+                for (Annotation ann : anns) {
+                    Class<? extends Annotation> annType = ann.annotationType();
+                    if (annType == Advisable.class) {
+                        if (advisableMethods == null) {
+                            advisableMethods = new ArrayList<>();
+                        }
+                        advisableMethods.add(method);
+                        interceptable = true;
+                    } else if (annType == Async.class || annType == Hint.class || annType == Hints.class) {
+                        hasMethodHintsOrAsync = true;
+                    } else if (!interceptable && Boolean.TRUE.equals(advisableMetaCache.get(annType))) {
+                        interceptable = true;
+                    }
+                }
+            }
+            if (!interceptable || !hasMethodHintsOrAsync) {
+                Class<?>[] ifaces = currentClass.getInterfaces();
+                if (ifaces.length > 0) {
+                    if (ifaceQueue == null) {
+                        ifaceQueue = new ArrayDeque<>(ifaces.length);
+                    }
+                    Collections.addAll(ifaceQueue, ifaces);
                 }
             }
             currentClass = currentClass.getSuperclass();
         }
-        if (advisableMethods.isEmpty()) {
-            return Collections.emptyList();
-        } else {
-            return Collections.unmodifiableList(advisableMethods);
+
+        if (ifaceQueue != null && (!interceptable || !hasMethodHintsOrAsync)) {
+            Set<Class<?>> visited = new HashSet<>();
+            while (!ifaceQueue.isEmpty() && (!interceptable || !hasMethodHintsOrAsync)) {
+                Class<?> iface = ifaceQueue.poll();
+                if (!visited.add(iface) || isSystemClass(iface)) {
+                    continue;
+                }
+                if (!interceptable && hasAdvisableAnnotation(iface)) {
+                    interceptable = true;
+                }
+                for (Method method : iface.getDeclaredMethods()) {
+                    Annotation[] anns = method.getDeclaredAnnotations();
+                    if (anns.length == 0) {
+                        continue;
+                    }
+                    for (Annotation ann : anns) {
+                        Class<? extends Annotation> annType = ann.annotationType();
+                        if (annType == Advisable.class) {
+                            interceptable = true;
+                        } else if (annType == Async.class || annType == Hint.class || annType == Hints.class) {
+                            hasMethodHintsOrAsync = true;
+                        } else if (!interceptable && Boolean.TRUE.equals(advisableMetaCache.get(annType))) {
+                            interceptable = true;
+                        }
+                    }
+                    if (interceptable && hasMethodHintsOrAsync) {
+                        break;
+                    }
+                }
+                Class<?>[] superIfaces = iface.getInterfaces();
+                if (superIfaces.length > 0) {
+                    Collections.addAll(ifaceQueue, superIfaces);
+                }
+            }
         }
+
+        List<Method> methods = (advisableMethods != null ?
+                Collections.unmodifiableList(advisableMethods) : Collections.emptyList());
+        if (methods.isEmpty() && !interceptable && !hasMethodHintsOrAsync) {
+            return ClassProxyInfo.EMPTY;
+        }
+        return new ClassProxyInfo(methods, interceptable, hasMethodHintsOrAsync);
+    }
+
+    private static boolean isSystemClass(@NonNull Class<?> type) {
+        if (type.isPrimitive()) {
+            return true;
+        }
+        String name = type.getName();
+        return (name.startsWith("java.") || name.startsWith("javax.") ||
+                name.startsWith("sun.") || name.startsWith("jdk."));
+    }
+
+    private static boolean hasAdvisableAnnotation(@NonNull AnnotatedElement element) {
+        for (Annotation ann : element.getDeclaredAnnotations()) {
+            Class<? extends Annotation> annType = ann.annotationType();
+            if (annType == Advisable.class || Boolean.TRUE.equals(advisableMetaCache.get(annType))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * Clears the advisable methods cache.
      */
     public static void clearAdvisableMethodsCache() {
-        advisableMethodsCache.clear();
+        classProxyInfoCache.clear();
+        advisableMetaCache.clear();
+    }
+
+    private record ClassProxyInfo(
+            List<Method> advisableMethods,
+            boolean interceptable,
+            boolean hasMethodHintsOrAsync) {
+        static final ClassProxyInfo EMPTY = new ClassProxyInfo(Collections.emptyList(), false, false);
     }
 
 }

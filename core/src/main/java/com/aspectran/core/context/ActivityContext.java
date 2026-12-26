@@ -21,6 +21,7 @@ import com.aspectran.core.component.aspect.AspectRuleRegistry;
 import com.aspectran.core.component.bean.BeanRegistry;
 import com.aspectran.core.component.bean.async.AsyncTaskExecutor;
 import com.aspectran.core.component.bean.event.EventPublisher;
+import com.aspectran.core.component.bean.proxy.BeanMethodInterceptor;
 import com.aspectran.core.component.converter.TypeConverterRegistry;
 import com.aspectran.core.component.schedule.ScheduleRuleRegistry;
 import com.aspectran.core.component.template.TemplateRenderer;
@@ -29,8 +30,10 @@ import com.aspectran.core.context.env.Environment;
 import com.aspectran.core.service.CoreService;
 import com.aspectran.core.support.i18n.message.MessageSource;
 import com.aspectran.utils.statistic.CounterStatistic;
+import org.jspecify.annotations.NonNull;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Central interface to provide configuration for an application. This is the heart of the Aspectran framework.
@@ -160,6 +163,7 @@ public interface ActivityContext {
      * Returns the default activity for this context.
      * @return the default activity
      */
+    @NonNull
     Activity getDefaultActivity();
 
     /**
@@ -168,6 +172,7 @@ public interface ActivityContext {
      * Otherwise, the default activity is returned.</p>
      * @return the available activity
      */
+    @NonNull
     Activity getAvailableActivity();
 
     /**
@@ -176,6 +181,7 @@ public interface ActivityContext {
      * @return the current activity
      * @throws NoActivityStateException if no activity is currently associated with the thread
      */
+    @NonNull
     Activity getCurrentActivity();
 
     /**
@@ -200,5 +206,18 @@ public interface ActivityContext {
      * @return the activity counter
      */
     CounterStatistic getActivityCounter();
+
+    /**
+     * Registers a {@link BeanMethodInterceptor} to apply to matching proxied bean methods
+     * in this context.
+     * @param interceptor the interceptor to register
+     */
+    void addBeanMethodInterceptor(BeanMethodInterceptor interceptor);
+
+    /**
+     * Returns an immutable, order-sorted snapshot of registered {@link BeanMethodInterceptor}s.
+     * @return the registered bean method interceptors
+     */
+    List<BeanMethodInterceptor> getBeanMethodInterceptors();
 
 }

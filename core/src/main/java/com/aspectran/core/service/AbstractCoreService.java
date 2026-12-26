@@ -30,6 +30,7 @@ import com.aspectran.core.scheduler.service.SchedulerService;
 import com.aspectran.core.support.i18n.locale.LocaleResolver;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ObjectUtils;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -229,6 +230,7 @@ public abstract class AbstractCoreService extends AbstractServiceLifeCycle imple
     }
 
     @Override
+    @NonNull
     public Activity getAvailableActivity() {
         checkContextConfigured();
         return getActivityContext().getAvailableActivity();

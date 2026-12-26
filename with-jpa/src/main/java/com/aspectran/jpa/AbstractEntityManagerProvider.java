@@ -20,6 +20,8 @@ import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.NoSuchBeanException;
 import com.aspectran.core.component.bean.NoUniqueBeanException;
 import com.aspectran.jpa.routing.TenantContext;
+import com.aspectran.jpa.tx.TransactionContext;
+import com.aspectran.jpa.tx.TransactionContext.TransactionScope;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ClassUtils;
 import jakarta.persistence.EntityManager;
@@ -197,6 +199,13 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
      */
     @NonNull
     protected EntityManagerAdvice resolveEntityManagerAdvice(@NonNull String txAspectId) {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            if (scope.getActivity() != null) {
+                checkTransactional(scope.getActivity());
+            }
+            return scope.getOrCreateAdvice(txAspectId);
+        }
         Activity currentActivity = getAvailableActivity();
         checkTransactional(currentActivity);
         EntityManagerAdvice entityManagerAdvice = currentActivity.getAvailableAdvice(txAspectId);
@@ -208,7 +217,7 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
             throw new IllegalStateException("No transactional context found for the current activity; " +
                     "ensure the activity is advised by aspect '" + txAspectId + "'");
         }
-        return entityManagerAdvice;
+        return trackAndReturn(currentActivity, entityManagerAdvice);
     }
 
     /**
@@ -225,32 +234,59 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
      * @return the resolved {@link EntityManagerAdvice}
      */
     @NonNull
-    protected EntityManagerAdvice resolveRoutingEntityManagerAdvice(@NonNull String primaryAspectId,
-                                                                    @NonNull String replicaAspectId,
-                                                                    boolean primaryPreferred) {
+    protected EntityManagerAdvice resolveRoutingEntityManagerAdvice(
+            @NonNull String primaryAspectId, @NonNull String replicaAspectId, boolean primaryPreferred) {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            Activity scopeActivity = scope.getActivity();
+            if (scopeActivity != null) {
+                checkTransactional(scopeActivity);
+            }
+            EntityManagerAdvice primaryAdvice = scope.findAdvice(primaryAspectId);
+            if (primaryAdvice != null && primaryAdvice.isOpen()) {
+                return primaryAdvice;
+            }
+            boolean readOnlyMode = scope.isReadOnly() || (scopeActivity != null && isReadOnlyHint(scopeActivity));
+            if (readOnlyMode && TransactionContext.hasAdviceFactory(scope.getActivityContext(), replicaAspectId)) {
+                return scope.getOrCreateAdvice(replicaAspectId);
+            }
+            EntityManagerAdvice replicaAdvice = scope.findAdvice(replicaAspectId);
+            if (!primaryPreferred && replicaAdvice != null && replicaAdvice.isOpen()) {
+                return replicaAdvice;
+            }
+            if (TransactionContext.hasAdviceFactory(scope.getActivityContext(), primaryAspectId)) {
+                return scope.getOrCreateAdvice(primaryAspectId);
+            }
+            if (TransactionContext.hasAdviceFactory(scope.getActivityContext(), replicaAspectId)) {
+                return scope.getOrCreateAdvice(replicaAspectId);
+            }
+            throw new IllegalStateException("No transactional context found for the current activity; " +
+                    "ensure the activity is advised by aspect '" + primaryAspectId + "' or '" + replicaAspectId + "'");
+        }
+
         Activity currentActivity = getAvailableActivity();
         checkTransactional(currentActivity);
 
         EntityManagerAdvice primaryAdvice = currentActivity.getAvailableAdvice(primaryAspectId);
         if (primaryAdvice != null && primaryAdvice.isOpen()) {
-            return primaryAdvice;
+            return trackAndReturn(currentActivity, primaryAdvice);
         }
 
         EntityManagerAdvice replicaAdvice = currentActivity.getAvailableAdvice(replicaAspectId);
         if (isReadOnlyHint(currentActivity) && replicaAdvice != null) {
-            return replicaAdvice;
+            return trackAndReturn(currentActivity, replicaAdvice);
         }
 
         if (!primaryPreferred && replicaAdvice != null && replicaAdvice.isOpen()) {
-            return replicaAdvice;
+            return trackAndReturn(currentActivity, replicaAdvice);
         }
 
         if (primaryAdvice != null) {
-            return primaryAdvice;
+            return trackAndReturn(currentActivity, primaryAdvice);
         }
 
         if (replicaAdvice != null) {
-            return replicaAdvice;
+            return trackAndReturn(currentActivity, replicaAdvice);
         }
 
         throw new IllegalStateException("No transactional context found for the current activity; " +
@@ -268,56 +304,76 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
         return (hint != null && hint.getBoolean("readOnly", false));
     }
 
+    @NonNull
+    private EntityManagerAdvice trackAndReturn(@NonNull Activity activity, @NonNull EntityManagerAdvice advice) {
+        TransactionContext.trackAdviceIfAbsent(activity, advice);
+        return advice;
+    }
+
     /**
-     * Registers an {@link EntityManagerAdvice} aspect if not already present in the registry.
+     * Registers an {@link EntityManagerAdvice} aspect if not already present in the registry,
+     * and always registers transaction support for {@code @Transactional} and
+     * {@code JpaTransactionTemplate}.
      * @param txAspectId the aspect ID
      * @param factoryBeanId the {@link EntityManagerFactory} bean ID
      * @param readOnly whether the advice is read-only
      * @param includePatterns method name patterns to include, or {@code null}
      * @param excludePatterns method name patterns to exclude, or {@code null}
      */
-    protected void registerEntityManagerAdvice(@NonNull String txAspectId,
-                                               String factoryBeanId,
-                                               boolean readOnly,
-                                               String[] includePatterns,
-                                               String[] excludePatterns) {
-        if (!getAspectRuleRegistry().contains(txAspectId)) {
-            EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
-            register.setTxAspectId(txAspectId);
-            register.setEntityManagerFactoryBeanId(factoryBeanId);
-            register.setTargetBeanId(targetBeanId);
-            register.setTargetBeanClass(getTargetBeanClass());
-            register.setReadOnly(readOnly);
-            register.setIncludeMethodNamePatterns(includePatterns);
-            register.setExcludeMethodNamePatterns(excludePatterns);
-            register.register();
-        }
+    protected void registerEntityManagerAdvice(
+            @NonNull String txAspectId,
+            String factoryBeanId,
+            boolean readOnly,
+            String[] includePatterns,
+            String[] excludePatterns) {
+        EntityManagerAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
+        register.setEntityManagerFactoryBeanId(factoryBeanId);
+        registerAspectOrSupport(register, txAspectId);
     }
 
     /**
      * Registers an {@link EntityManagerAdvice} aspect using a dynamic per-activity
-     * {@link EntityManagerFactory} resolver if not already present in the registry.
+     * {@link EntityManagerFactory} resolver if not already present in the registry,
+     * and always registers transaction support for {@code @Transactional} and
+     * {@code JpaTransactionTemplate}.
      * @param txAspectId the aspect ID
      * @param factoryResolver dynamic resolver function for the target {@link EntityManagerFactory}
      * @param readOnly whether the advice is read-only
      * @param includePatterns method name patterns to include, or {@code null}
      * @param excludePatterns method name patterns to exclude, or {@code null}
      */
-    protected void registerEntityManagerAdvice(@NonNull String txAspectId,
-                                               @NonNull Function<Activity, EntityManagerFactory> factoryResolver,
-                                               boolean readOnly,
-                                               String[] includePatterns,
-                                               String[] excludePatterns) {
+    protected void registerEntityManagerAdvice(
+            @NonNull String txAspectId,
+            @NonNull Function<Activity, EntityManagerFactory> factoryResolver,
+            boolean readOnly,
+            String[] includePatterns,
+            String[] excludePatterns) {
+        EntityManagerAdviceRegister register = createRegister(txAspectId, readOnly, includePatterns, excludePatterns);
+        register.setEntityManagerFactoryResolver(factoryResolver);
+        registerAspectOrSupport(register, txAspectId);
+    }
+
+    @NonNull
+    private EntityManagerAdviceRegister createRegister(
+            String txAspectId,
+            boolean readOnly,
+            String[] includePatterns,
+            String[] excludePatterns) {
+        EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
+        register.setTxAspectId(txAspectId);
+        register.setTargetBeanId(targetBeanId);
+        register.setTargetBeanClass(getTargetBeanClass());
+        register.setReadOnly(readOnly);
+        register.setIncludeMethodNamePatterns(includePatterns);
+        register.setExcludeMethodNamePatterns(excludePatterns);
+        return register;
+    }
+
+    private void registerAspectOrSupport(@NonNull EntityManagerAdviceRegister register, @NonNull String txAspectId) {
         if (!getAspectRuleRegistry().contains(txAspectId)) {
-            EntityManagerAdviceRegister register = new EntityManagerAdviceRegister(getActivityContext());
-            register.setTxAspectId(txAspectId);
-            register.setEntityManagerFactoryResolver(factoryResolver);
-            register.setTargetBeanId(targetBeanId);
-            register.setTargetBeanClass(getTargetBeanClass());
-            register.setReadOnly(readOnly);
-            register.setIncludeMethodNamePatterns(includePatterns);
-            register.setExcludeMethodNamePatterns(excludePatterns);
             register.register();
+        } else {
+            register.registerTransactionSupport();
         }
     }
 
@@ -331,10 +387,11 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
      * @param fallbackToPrimary whether to fall back to the primary factory if replicas are unavailable
      * @return the resolved {@link EntityManagerFactory}
      */
-    protected EntityManagerFactory resolveReplicaEntityManagerFactory(@Nullable String primaryFactoryBeanId,
-                                                                      String @NonNull [] replicaFactoryBeanIds,
-                                                                      @NonNull AtomicInteger roundRobinCounter,
-                                                                      boolean fallbackToPrimary) {
+    protected EntityManagerFactory resolveReplicaEntityManagerFactory(
+            @Nullable String primaryFactoryBeanId,
+            String @NonNull [] replicaFactoryBeanIds,
+            @NonNull AtomicInteger roundRobinCounter,
+            boolean fallbackToPrimary) {
         int count = replicaFactoryBeanIds.length;
         int startIndex = (count > 1 ? (roundRobinCounter.getAndIncrement() & Integer.MAX_VALUE) % count : 0);
         for (int i = 0; i < count; i++) {
@@ -401,10 +458,11 @@ public abstract class AbstractEntityManagerProvider extends AbstractEntityManage
      * @param lenientFallback whether to fall back to the default factory when the key is missing or unmapped
      * @return the resolved {@link EntityManagerFactory}
      */
-    protected EntityManagerFactory resolveTargetEntityManagerFactory(@Nullable Object routingKey,
-                                                                     @NonNull Map<?, String> targetFactoryBeanIds,
-                                                                     @Nullable String defaultFactoryBeanId,
-                                                                     boolean lenientFallback) {
+    protected EntityManagerFactory resolveTargetEntityManagerFactory(
+            @Nullable Object routingKey,
+            @NonNull Map<?, String> targetFactoryBeanIds,
+            @Nullable String defaultFactoryBeanId,
+            boolean lenientFallback) {
         Assert.notNull(targetFactoryBeanIds, "targetFactoryBeanIds must not be null");
         String targetBeanId = (routingKey != null ? targetFactoryBeanIds.get(routingKey) : null);
         if (targetBeanId != null) {

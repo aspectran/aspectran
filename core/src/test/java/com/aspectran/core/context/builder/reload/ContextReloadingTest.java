@@ -432,8 +432,12 @@ class ContextReloadingTest {
         }
 
         @Override
-        public Activity getAvailableActivity() {
-            return null;
+        public @NonNull Activity getAvailableActivity() {
+            ActivityContext context = getActivityContext();
+            if (context == null) {
+                throw new IllegalStateException("No ActivityContext configured yet");
+            }
+            return context.getAvailableActivity();
         }
 
         @Override

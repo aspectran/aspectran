@@ -45,4 +45,19 @@ public interface EntityManagerProvider {
      */
     EntityManagerFactory getEntityManagerFactory();
 
+    /**
+     * Marks the current transaction as rollback-only so that commit performs a rollback instead.
+     */
+    default void setRollbackOnly() {
+        getEntityManagerAdvice().setRollbackOnly();
+    }
+
+    /**
+     * Returns whether the current transaction has been marked for rollback-only.
+     * @return {@code true} if marked for rollback-only, {@code false} otherwise
+     */
+    default boolean isRollbackOnly() {
+        return getEntityManagerAdvice().isRollbackOnly();
+    }
+
 }

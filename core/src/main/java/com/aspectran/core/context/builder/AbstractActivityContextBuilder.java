@@ -25,6 +25,7 @@ import com.aspectran.core.component.bean.BeanRuleRegistry;
 import com.aspectran.core.component.bean.DefaultBeanRegistry;
 import com.aspectran.core.component.bean.async.AsyncTaskExecutor;
 import com.aspectran.core.component.bean.async.SimpleAsyncTaskExecutor;
+import com.aspectran.core.component.bean.proxy.ProxyHintScanner;
 import com.aspectran.core.component.schedule.ScheduleRuleRegistry;
 import com.aspectran.core.component.template.DefaultTemplateRenderer;
 import com.aspectran.core.component.template.TemplateRuleRegistry;
@@ -486,6 +487,7 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
         aspectRuleValidator.validate(ruleParsingContext);
 
         BeanRuleAnalyzer.clearAdvisableMethodsCache();
+        ProxyHintScanner.clearCache();
 
         context.setAspectRuleRegistry(aspectRuleRegistry);
         context.setBeanRegistry(defaultBeanRegistry);

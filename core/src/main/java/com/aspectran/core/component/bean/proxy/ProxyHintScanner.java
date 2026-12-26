@@ -19,14 +19,19 @@ import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.component.bean.annotation.Hint;
 import com.aspectran.core.component.bean.annotation.Hints;
 import com.aspectran.core.context.rule.BeanRule;
+import com.aspectran.utils.cache.Cache;
+import com.aspectran.utils.cache.ConcurrentReferenceCache;
 import org.jspecify.annotations.NonNull;
 
+import java.io.Serial;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The ProxyHintScanner class is responsible for scanning {@link Hint} annotations
@@ -36,55 +41,79 @@ import java.util.Map;
  */
 public abstract class ProxyHintScanner {
 
+    private static final Cache<Class<?>, Map<Method, List<HintParameters>>> methodHintsCache =
+            new ConcurrentReferenceCache<>(ProxyHintScanner::scanClass);
+
+    /**
+     * Clears the cached hint scan results.
+     */
+    public static void clearCache() {
+        methodHintsCache.clear();
+    }
+
     @NonNull
     public static Map<Method, List<HintParameters>> scan(@NonNull BeanRule beanRule) {
         Class<?> beanClass = beanRule.getBeanClass();
         if (beanClass == null) {
             return Collections.emptyMap();
         }
+        try {
+            return methodHintsCache.get(beanClass);
+        } catch (HintParseException e) {
+            throw new BeanProxyException(beanRule, e.getMessage(), e.getCause());
+        }
+    }
 
+    @NonNull
+    private static Map<Method, List<HintParameters>> scanClass(@NonNull Class<?> beanClass) {
         Map<Method, List<HintParameters>> methodHints = new HashMap<>();
+        Set<Class<?>> interfaces = getAllInterfaces(beanClass);
         // Scan the class itself
         for (Method method : beanClass.getMethods()) {
-            List<HintParameters> hints = scanMethodHints(beanRule, method);
+            List<HintParameters> hints = scanMethodHints(method);
             if (!hints.isEmpty()) {
                 addMethodHints(methodHints, method, hints);
                 // If it's an implementation of an interface method, also register for that interface method
-                registerInterfaceMethods(methodHints, beanRule, method, hints);
+                if (!interfaces.isEmpty()) {
+                    registerInterfaceMethods(methodHints, interfaces, method, hints);
+                }
             }
         }
         // Scan all interfaces
-        for (Class<?> iface : getAllInterfaces(beanClass)) {
+        for (Class<?> iface : interfaces) {
             for (Method method : iface.getMethods()) {
-                List<HintParameters> hints = scanMethodHints(beanRule, method);
+                List<HintParameters> hints = scanMethodHints(method);
                 if (!hints.isEmpty()) {
                     addMethodHints(methodHints, method, hints);
                 }
             }
         }
-        return (methodHints.isEmpty() ? Collections.emptyMap() : methodHints);
+        if (methodHints.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        methodHints.replaceAll((method, list) -> Collections.unmodifiableList(list));
+        return Collections.unmodifiableMap(methodHints);
     }
 
     /**
      * Scans a specific method for {@link Hint} or {@link Hints} annotations.
-     * @param beanRule the bean rule
      * @param method the method to scan
      * @return a list of hints found on the method
      */
     @NonNull
-    private static List<HintParameters> scanMethodHints(BeanRule beanRule, @NonNull Method method) {
+    private static List<HintParameters> scanMethodHints(@NonNull Method method) {
         Hints hintsAnnotation = method.getAnnotation(Hints.class);
         if (hintsAnnotation != null) {
             Hint[] values = hintsAnnotation.value();
             List<HintParameters> hints = new ArrayList<>(values.length);
             for (Hint hint : values) {
-                hints.add(parseHint(beanRule, hint));
+                hints.add(parseHint(hint));
             }
             return hints;
         }
         Hint hintAnnotation = method.getAnnotation(Hint.class);
         if (hintAnnotation != null) {
-            return Collections.singletonList(parseHint(beanRule, hintAnnotation));
+            return Collections.singletonList(parseHint(hintAnnotation));
         }
         return Collections.emptyList();
     }
@@ -107,15 +136,15 @@ public abstract class ProxyHintScanner {
     /**
      * Registers implementation-level hints for all corresponding interface methods.
      * @param methodHints the map of method hints
-     * @param beanRule the bean rule
+     * @param interfaces the interfaces implemented by the bean class
      * @param implMethod the implementation method
      * @param hints the hints to register
      */
     private static void registerInterfaceMethods(
             Map<Method, List<HintParameters>> methodHints,
-            @NonNull BeanRule beanRule,
+            @NonNull Set<Class<?>> interfaces,
             Method implMethod, List<HintParameters> hints) {
-        for (Class<?> iface : getAllInterfaces(beanRule.getBeanClass())) {
+        for (Class<?> iface : interfaces) {
             try {
                 Method ifaceMethod = iface.getMethod(implMethod.getName(), implMethod.getParameterTypes());
                 addMethodHints(methodHints, ifaceMethod, hints);
@@ -128,15 +157,14 @@ public abstract class ProxyHintScanner {
     /**
      * Returns all interfaces implemented by the given class and its superclasses.
      * @param clazz the class to inspect
-     * @return a list of all implemented interfaces
+     * @return a set of all implemented interfaces
      */
     @NonNull
-    private static List<Class<?>> getAllInterfaces(Class<?> clazz) {
-        List<Class<?>> interfaces = new ArrayList<>();
+    private static Set<Class<?>> getAllInterfaces(Class<?> clazz) {
+        Set<Class<?>> interfaces = new LinkedHashSet<>();
         while (clazz != null) {
             for (Class<?> iface : clazz.getInterfaces()) {
-                if (!interfaces.contains(iface)) {
-                    interfaces.add(iface);
+                if (interfaces.add(iface)) {
                     getAllInterfaces(iface, interfaces);
                 }
             }
@@ -148,12 +176,11 @@ public abstract class ProxyHintScanner {
     /**
      * Recursively collects all super-interfaces of the given interface.
      * @param iface the interface to inspect
-     * @param allInterfaces the list to populate with discovered interfaces
+     * @param allInterfaces the set to populate with discovered interfaces
      */
-    private static void getAllInterfaces(@NonNull Class<?> iface, @NonNull List<Class<?>> allInterfaces) {
+    private static void getAllInterfaces(@NonNull Class<?> iface, @NonNull Set<Class<?>> allInterfaces) {
         for (Class<?> superIface : iface.getInterfaces()) {
-            if (!allInterfaces.contains(superIface)) {
-                allInterfaces.add(superIface);
+            if (allInterfaces.add(superIface)) {
                 getAllInterfaces(superIface, allInterfaces);
             }
         }
@@ -161,19 +188,29 @@ public abstract class ProxyHintScanner {
 
     /**
      * Parses a {@link Hint} annotation's value into a {@link HintParameters} object.
-     * @param beanRule the bean rule
      * @param hintAnnotation the hint annotation to parse
      * @return the parsed hint parameters
-     * @throws BeanProxyException if parsing the hint value fails
+     * @throws HintParseException if parsing the hint value fails
      */
     @NonNull
-    private static HintParameters parseHint(BeanRule beanRule, @NonNull Hint hintAnnotation) {
+    private static HintParameters parseHint(@NonNull Hint hintAnnotation) {
         try {
             return new HintParameters(hintAnnotation.type(), hintAnnotation.value(), hintAnnotation.propagated());
         } catch (Exception e) {
-            throw new BeanProxyException(beanRule, "Failed to parse @Hint(type=\"" +
+            throw new HintParseException("Failed to parse @Hint(type=\"" +
                     hintAnnotation.type() + "\", value=\"" + hintAnnotation.value() + "\")", e);
         }
+    }
+
+    private static final class HintParseException extends RuntimeException {
+
+        @Serial
+        private static final long serialVersionUID = -194025461231670543L;
+
+        HintParseException(String message, Throwable cause) {
+            super(message, cause);
+        }
+
     }
 
 }

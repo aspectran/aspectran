@@ -45,4 +45,19 @@ public interface SqlSessionProvider {
      */
     SqlSessionFactory getSqlSessionFactory();
 
+    /**
+     * Marks the current transaction as rollback-only so that commit performs a rollback instead.
+     */
+    default void setRollbackOnly() {
+        getSqlSessionAdvice().setRollbackOnly();
+    }
+
+    /**
+     * Returns whether the current transaction has been marked for rollback-only.
+     * @return {@code true} if marked for rollback-only, {@code false} otherwise
+     */
+    default boolean isRollbackOnly() {
+        return getSqlSessionAdvice().isRollbackOnly();
+    }
+
 }

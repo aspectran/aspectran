@@ -21,6 +21,7 @@ import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.rule.BeanRule;
 import com.aspectran.utils.ExceptionUtils;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -44,9 +45,13 @@ public class JdkBeanProxy extends AbstractBeanProxy implements InvocationHandler
      * @param context the activity context
      * @param beanRule the bean rule for which the proxy is being created
      * @param bean the target bean instance to be proxied
+     * @param methodHints the pre-scanned method hints, or {@code null} if none
      */
-    private JdkBeanProxy(@NonNull ActivityContext context, @NonNull BeanRule beanRule, @NonNull Object bean) {
-        super(context);
+    private JdkBeanProxy(@NonNull ActivityContext context,
+                         @NonNull BeanRule beanRule,
+                         @NonNull Object bean,
+                         @Nullable Map<Method, List<HintParameters>> methodHints) {
+        super(context, methodHints);
         this.beanRule = beanRule;
         this.bean = bean;
     }
@@ -65,7 +70,7 @@ public class JdkBeanProxy extends AbstractBeanProxy implements InvocationHandler
                 throw ExceptionUtils.getCause(e);
             }
         };
-        return invoke(method, args, superInvoker);
+        return invoke(bean, method, args, superInvoker);
     }
 
     /**
@@ -85,9 +90,8 @@ public class JdkBeanProxy extends AbstractBeanProxy implements InvocationHandler
         } else {
             bean = BeanFactoryUtils.newInstance(beanRule);
         }
-        JdkBeanProxy invocationHandler = new JdkBeanProxy(context, beanRule, bean);
         Map<Method, List<HintParameters>> methodHints = ProxyHintScanner.scan(beanRule);
-        invocationHandler.setMethodHints(methodHints);
+        JdkBeanProxy invocationHandler = new JdkBeanProxy(context, beanRule, bean, methodHints);
         return Proxy.newProxyInstance(context.getAvailableActivity().getClassLoader(),
                 beanRule.getBeanClass().getInterfaces(), invocationHandler);
     }

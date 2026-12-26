@@ -22,6 +22,8 @@ import com.aspectran.jpa.EntityManagerAdvice;
 import com.aspectran.jpa.querydsl.AbstractEntityQuery;
 import com.aspectran.jpa.routing.RoutingKeyResolver;
 import com.aspectran.jpa.routing.TenantContext;
+import com.aspectran.jpa.tx.TransactionContext;
+import com.aspectran.jpa.tx.TransactionContext.TransactionScope;
 import com.aspectran.utils.Assert;
 import jakarta.persistence.EntityManagerFactory;
 import org.jspecify.annotations.NonNull;
@@ -144,6 +146,14 @@ public class MultiDataSourceEntityQuery extends AbstractEntityQuery implements I
 
     @Override
     public EntityManagerFactory getEntityManagerFactory() {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            EntityManagerAdvice advice = scope.findAdvice(txAspectId);
+            if (advice != null) {
+                return advice.getEntityManagerFactory();
+            }
+            return resolveFactoryForActivity(scope.getActivity());
+        }
         if (hasCurrentActivity()) {
             Activity activity = getCurrentActivity();
             EntityManagerAdvice advice = activity.getAvailableAdvice(txAspectId);
@@ -164,7 +174,9 @@ public class MultiDataSourceEntityQuery extends AbstractEntityQuery implements I
     }
 
     private EntityManagerFactory resolveFactoryForActivity(@Nullable Activity activity) {
-        Object routingKey = (activity != null ? routingKeyResolver.resolveRoutingKey(activity) : null);
+        Object routingKey = (activity != null ?
+                routingKeyResolver.resolveRoutingKey(activity) :
+                TenantContext.getCurrentTenant());
         return resolveTargetEntityManagerFactory(
                 routingKey, targetEntityManagerFactoryBeanIds,
                 getEntityManagerFactoryBeanId(), lenientFallback);

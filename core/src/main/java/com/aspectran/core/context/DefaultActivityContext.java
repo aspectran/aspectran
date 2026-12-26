@@ -26,6 +26,7 @@ import com.aspectran.core.component.bean.DefaultBeanRegistry;
 import com.aspectran.core.component.bean.async.AsyncTaskExecutor;
 import com.aspectran.core.component.bean.event.DefaultEventPublisher;
 import com.aspectran.core.component.bean.event.EventPublisher;
+import com.aspectran.core.component.bean.proxy.BeanMethodInterceptor;
 import com.aspectran.core.component.converter.TypeConverterRegistry;
 import com.aspectran.core.component.schedule.ScheduleRuleRegistry;
 import com.aspectran.core.component.template.DefaultTemplateRenderer;
@@ -40,8 +41,14 @@ import com.aspectran.core.support.i18n.message.MessageSource;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.statistic.CounterStatistic;
 import com.aspectran.utils.thread.ThreadContextHelper;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * The default implementation of the {@link ActivityContext} interface.
@@ -92,6 +99,8 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
     private EventPublisher eventPublisher;
 
     private AsyncTaskExecutor asyncTaskExecutor;
+
+    private volatile List<BeanMethodInterceptor> beanMethodInterceptors = Collections.emptyList();
 
     /**
      * Instantiates a new DefaultActivityContext.
@@ -283,18 +292,18 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
     }
 
     @Override
-    public Activity getDefaultActivity() {
+    public @NonNull Activity getDefaultActivity() {
         return defaultActivity;
     }
 
     @Override
-    public Activity getAvailableActivity() {
+    public @NonNull Activity getAvailableActivity() {
         Activity activity = currentActivityHolder.get();
         return (activity != null ? activity : getDefaultActivity());
     }
 
     @Override
-    public Activity getCurrentActivity() {
+    public @NonNull Activity getCurrentActivity() {
         Activity activity = currentActivityHolder.get();
         if (activity == null) {
             throw new NoActivityStateException();
@@ -325,6 +334,25 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
     @Override
     public CounterStatistic getActivityCounter() {
         return activityCounter;
+    }
+
+    @Override
+    public void addBeanMethodInterceptor(BeanMethodInterceptor interceptor) {
+        Assert.notNull(interceptor, "interceptor must not be null");
+        synchronized (this) {
+            if (!beanMethodInterceptors.contains(interceptor)) {
+                List<BeanMethodInterceptor> updated = new ArrayList<>(beanMethodInterceptors.size() + 1);
+                updated.addAll(beanMethodInterceptors);
+                updated.add(interceptor);
+                updated.sort(Comparator.comparingInt(BeanMethodInterceptor::getOrder));
+                beanMethodInterceptors = Collections.unmodifiableList(updated);
+            }
+        }
+    }
+
+    @Override
+    public List<BeanMethodInterceptor> getBeanMethodInterceptors() {
+        return beanMethodInterceptors;
     }
 
     /**
@@ -383,6 +411,7 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
                 asyncTaskExecutor = null;
             }
             beanRegistry.getEventListenerRegistry().clear();
+            beanMethodInterceptors = Collections.emptyList();
             if (beanRegistry != null) {
                 beanRegistry.destroy();
                 beanRegistry = null;

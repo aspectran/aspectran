@@ -19,6 +19,8 @@ import com.aspectran.core.activity.Activity;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
 import com.aspectran.mybatis.AbstractSqlSessionProvider;
 import com.aspectran.mybatis.SqlSessionAdvice;
+import com.aspectran.mybatis.tx.TransactionContext;
+import com.aspectran.mybatis.tx.TransactionContext.TransactionScope;
 import com.aspectran.utils.Assert;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.jspecify.annotations.NonNull;
@@ -150,6 +152,14 @@ public class MultiDataSourceSqlSessionAgent extends AbstractSqlSessionProvider i
 
     @Override
     public SqlSessionFactory getSqlSessionFactory() {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            SqlSessionAdvice advice = scope.findAdvice(txAspectId);
+            if (advice != null) {
+                return advice.getSqlSessionFactory();
+            }
+            return resolveFactoryForActivity(scope.getActivity());
+        }
         if (hasCurrentActivity()) {
             Activity activity = getCurrentActivity();
             SqlSessionAdvice advice = activity.getAvailableAdvice(txAspectId);
@@ -170,7 +180,9 @@ public class MultiDataSourceSqlSessionAgent extends AbstractSqlSessionProvider i
     }
 
     private @NonNull SqlSessionFactory resolveFactoryForActivity(@Nullable Activity activity) {
-        Object routingKey = (activity != null ? routingKeyResolver.resolveRoutingKey(activity) : null);
+        Object routingKey = (activity != null ?
+                routingKeyResolver.resolveRoutingKey(activity) :
+                TenantContext.getCurrentTenant());
         return resolveTargetSqlSessionFactory(
                 routingKey, targetSqlSessionFactoryBeanIds,
                 getSqlSessionFactoryBeanId(), lenientFallback);

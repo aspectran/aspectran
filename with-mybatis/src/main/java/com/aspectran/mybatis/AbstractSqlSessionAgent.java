@@ -16,9 +16,10 @@
 package com.aspectran.mybatis;
 
 import com.aspectran.core.activity.ActivityData;
-import com.aspectran.core.activity.HintParameters;
 import com.aspectran.core.activity.InstantActivitySupport;
 import com.aspectran.core.component.bean.annotation.Advisable;
+import com.aspectran.mybatis.tx.TransactionContext;
+import com.aspectran.mybatis.tx.TransactionContext.TransactionScope;
 import org.apache.ibatis.cursor.Cursor;
 import org.apache.ibatis.executor.BatchResult;
 import org.apache.ibatis.session.Configuration;
@@ -300,16 +301,34 @@ public abstract class AbstractSqlSessionAgent extends InstantActivitySupport
         return getTransactionalSqlSessionAdvice().getSqlSession();
     }
 
+    @Override
+    public void setRollbackOnly() {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            scope.markRollbackOnly();
+        } else {
+            getTransactionalSqlSessionAdvice().setRollbackOnly();
+        }
+    }
+
+    @Override
+    public boolean isRollbackOnly() {
+        TransactionScope scope = TransactionContext.currentScope();
+        if (scope != null) {
+            return scope.isRollbackOnly();
+        }
+        return getTransactionalSqlSessionAdvice().isRollbackOnly();
+    }
+
     /**
      * Asserts that the current transactional context is not read-only.
-     * If a {@code @Hint(type = "transactional", value = "readOnly: true")} is present,
-     * throws an {@link IllegalStateException} to prevent data modification operations
+     * If a read-only transaction scope or {@code @Hint(type = "transactional", value = "readOnly: true")}
+     * is present, throws an {@link IllegalStateException} to prevent data modification operations
      * from executing within a read-only context.
      * @throws IllegalStateException if the context is read-only
      */
     private void assertNotReadOnly() {
-        HintParameters hint = getAvailableActivity().peekHint("transactional");
-        if (hint != null && hint.getBoolean("readOnly", false)) {
+        if (TransactionContext.isCurrentReadOnly(hasCurrentActivity() ? getCurrentActivity() : null)) {
             throw new IllegalStateException("Data modification operations (insert, update, delete) " +
                     "are not allowed within a read-only transactional hint.");
         }

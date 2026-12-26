@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE aspectran PUBLIC "-//ASPECTRAN//DTD Aspectran 9.0//EN"
+        "https://aspectran.com/dtd/aspectran-9.dtd">
+<aspectran>
+
+    <bean id="customTxAdvice" class="com.aspectran.mybatis.SqlSessionAdvice" scope="prototype">
+        <argument>#{sqlSessionFactory}</argument>
+    </bean>
+
+    <aspect id="singleTxAspect">
+        <joinpoint>
+            pointcut: {
+                +: **@singleSqlSession
+            }
+        </joinpoint>
+        <advice bean="customTxAdvice">
+            <before>
+                <invoke method="open"/>
+            </before>
+            <after>
+                <invoke method="commit"/>
+            </after>
+            <finally>
+                <invoke method="close"/>
+            </finally>
+        </advice>
+    </aspect>
+
+    <bean id="singleSqlSession" class="com.aspectran.mybatis.DefaultSqlSessionAgent">
+        <argument>singleTxAspect</argument>
+        <property name="targetBeanId">singleSqlSession</property>
+        <property name="sqlSessionFactoryBeanId">sqlSessionFactory</property>
+    </bean>
+
+    <bean id="singleSqlMapperProvider" class="com.aspectran.mybatis.test.mapper.TestSqlMapperProvider">
+        <argument>#{singleSqlSession}</argument>
+    </bean>
+
+    <bean id="singleDao" class="com.aspectran.mybatis.test.dao.TestDao">
+        <argument>#{singleSqlMapperProvider}</argument>
+    </bean>
+
+    <aspect id="customOnlyTxAspect">
+        <joinpoint>
+            pointcut: {
+                +: **@customOnlySqlSession
+            }
+        </joinpoint>
+        <advice bean="customTxAdvice">
+            <before>
+                <invoke method="open"/>
+            </before>
+            <after>
+                <invoke method="commit"/>
+            </after>
+            <finally>
+                <invoke method="close"/>
+            </finally>
+        </advice>
+    </aspect>
+
+    <!-- Intentionally omits sqlSessionFactoryBeanId to verify lazy resolution when custom aspect exists -->
+    <bean id="customOnlySqlSession" class="com.aspectran.mybatis.DefaultSqlSessionAgent">
+        <argument>customOnlyTxAspect</argument>
+        <property name="targetBeanId">customOnlySqlSession</property>
+    </bean>
+
+</aspectran>

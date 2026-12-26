@@ -20,6 +20,7 @@ import com.aspectran.core.activity.response.Response;
 import com.aspectran.core.adapter.RequestAdapter;
 import com.aspectran.core.adapter.SessionAdapter;
 import com.aspectran.core.context.ActivityContext;
+import com.aspectran.core.context.NoActivityStateException;
 import com.aspectran.core.support.i18n.locale.LocaleResolver;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -133,8 +134,12 @@ public final class ProxyActivity extends AdviceActivity {
     /**
      * Returns the actual activity that this proxy wraps.
      * @return the actual activity, or {@code null} if none
+     * @throws NoActivityStateException if no activity is currently associated with the thread
      */
     public Activity getActualActivity() {
+        if (activity == null) {
+            throw new NoActivityStateException();
+        }
         return activity;
     }
 
