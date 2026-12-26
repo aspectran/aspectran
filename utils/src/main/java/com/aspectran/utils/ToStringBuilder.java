@@ -453,7 +453,7 @@ public class ToStringBuilder {
         for (Parameter p : parameters.getParameterValues()) {
             String name = p.getName();
             Object value = p.getValue();
-            if (value != null) {
+            if (value != null && p.hasValue()) {
                 checkCircularReference(parameters, value);
                 appendName(name, index);
                 appendValue(value);
