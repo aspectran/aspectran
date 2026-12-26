@@ -168,4 +168,12 @@ class AbstractLifeCycleTest {
         assertEquals(1, component.stopCount.get());
     }
 
+    @Test
+    void testGetComponentName() {
+        SampleComponent component = new SampleComponent();
+        String expected = SampleComponent.class.getSimpleName() + "@"
+                + Integer.toHexString(System.identityHashCode(component));
+        assertEquals(expected, component.getComponentName());
+    }
+
 }

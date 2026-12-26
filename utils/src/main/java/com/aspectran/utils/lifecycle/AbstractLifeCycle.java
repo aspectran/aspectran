@@ -15,6 +15,7 @@
  */
 package com.aspectran.utils.lifecycle;
 
+import com.aspectran.utils.ObjectUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -179,19 +180,19 @@ public abstract class AbstractLifeCycle implements LifeCycle, AutoCloseable {
     }
 
     private void setStarting() {
-        transition(State.STARTING, listener -> listener.lifeCycleStarting(this));
+        transition(State.STARTING, "Starting", listener -> listener.lifeCycleStarting(this));
     }
 
     private void setStarted() {
-        transition(State.STARTED, listener -> listener.lifeCycleStarted(this));
+        transition(State.STARTED, "Started", listener -> listener.lifeCycleStarted(this));
     }
 
     private void setStopping() {
-        transition(State.STOPPING, listener -> listener.lifeCycleStopping(this));
+        transition(State.STOPPING, "Stopping", listener -> listener.lifeCycleStopping(this));
     }
 
     private void setStopped() {
-        transition(State.STOPPED, listener -> listener.lifeCycleStopped(this));
+        transition(State.STOPPED, "Stopped", listener -> listener.lifeCycleStopped(this));
     }
 
     /**
@@ -201,17 +202,25 @@ public abstract class AbstractLifeCycle implements LifeCycle, AutoCloseable {
     private void setFailed(Throwable cause) {
         state = State.FAILED;
         if (logger.isDebugEnabled()) {
-            logger.debug("{} is FAILED", this, cause);
+            logger.debug("Failed {}", getComponentName(), cause);
         }
         notifyListeners(listener -> listener.lifeCycleFailure(this, cause));
     }
 
-    private void transition(State newState, Consumer<Listener> notifier) {
+    private void transition(State newState, String action, Consumer<Listener> notifier) {
         state = newState;
         if (logger.isDebugEnabled()) {
-            logger.debug("{} is {}", this, newState);
+            logger.debug("{} {}", action, getComponentName());
         }
         notifyListeners(notifier);
+    }
+
+    /**
+     * Returns a concise identifier for this component, used in lifecycle log messages.
+     * @return the component name
+     */
+    public String getComponentName() {
+        return ObjectUtils.simpleIdentityToString(this);
     }
 
     private void notifyListeners(Consumer<Listener> notifier) {
