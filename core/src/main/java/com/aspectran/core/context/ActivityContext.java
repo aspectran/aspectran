@@ -160,6 +160,19 @@ public interface ActivityContext {
     AsyncTaskExecutor getAsyncTaskExecutor();
 
     /**
+     * Registers a {@link BeanMethodInterceptor} to apply to matching proxied bean methods
+     * in this context.
+     * @param interceptor the interceptor to register
+     */
+    void addBeanMethodInterceptor(BeanMethodInterceptor interceptor);
+
+    /**
+     * Returns an immutable, order-sorted snapshot of registered {@link BeanMethodInterceptor}s.
+     * @return the registered bean method interceptors
+     */
+    List<BeanMethodInterceptor> getBeanMethodInterceptors();
+
+    /**
      * Returns the default activity for this context.
      * @return the default activity
      */
@@ -206,18 +219,5 @@ public interface ActivityContext {
      * @return the activity counter
      */
     CounterStatistic getActivityCounter();
-
-    /**
-     * Registers a {@link BeanMethodInterceptor} to apply to matching proxied bean methods
-     * in this context.
-     * @param interceptor the interceptor to register
-     */
-    void addBeanMethodInterceptor(BeanMethodInterceptor interceptor);
-
-    /**
-     * Returns an immutable, order-sorted snapshot of registered {@link BeanMethodInterceptor}s.
-     * @return the registered bean method interceptors
-     */
-    List<BeanMethodInterceptor> getBeanMethodInterceptors();
 
 }

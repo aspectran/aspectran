@@ -155,13 +155,13 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
     }
 
     @Override
-    public ClassLoader getClassLoader() {
-        return classLoader;
+    public ApplicationAdapter getApplicationAdapter() {
+        return applicationAdapter;
     }
 
     @Override
-    public ApplicationAdapter getApplicationAdapter() {
-        return applicationAdapter;
+    public ClassLoader getClassLoader() {
+        return classLoader;
     }
 
     @Override
@@ -292,6 +292,25 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
     }
 
     @Override
+    public void addBeanMethodInterceptor(BeanMethodInterceptor interceptor) {
+        Assert.notNull(interceptor, "interceptor must not be null");
+        synchronized (this) {
+            if (!beanMethodInterceptors.contains(interceptor)) {
+                List<BeanMethodInterceptor> updated = new ArrayList<>(beanMethodInterceptors.size() + 1);
+                updated.addAll(beanMethodInterceptors);
+                updated.add(interceptor);
+                updated.sort(Comparator.comparingInt(BeanMethodInterceptor::getOrder));
+                beanMethodInterceptors = Collections.unmodifiableList(updated);
+            }
+        }
+    }
+
+    @Override
+    public List<BeanMethodInterceptor> getBeanMethodInterceptors() {
+        return beanMethodInterceptors;
+    }
+
+    @Override
     public @NonNull Activity getDefaultActivity() {
         return defaultActivity;
     }
@@ -334,25 +353,6 @@ public class DefaultActivityContext extends AbstractComponent implements Activit
     @Override
     public CounterStatistic getActivityCounter() {
         return activityCounter;
-    }
-
-    @Override
-    public void addBeanMethodInterceptor(BeanMethodInterceptor interceptor) {
-        Assert.notNull(interceptor, "interceptor must not be null");
-        synchronized (this) {
-            if (!beanMethodInterceptors.contains(interceptor)) {
-                List<BeanMethodInterceptor> updated = new ArrayList<>(beanMethodInterceptors.size() + 1);
-                updated.addAll(beanMethodInterceptors);
-                updated.add(interceptor);
-                updated.sort(Comparator.comparingInt(BeanMethodInterceptor::getOrder));
-                beanMethodInterceptors = Collections.unmodifiableList(updated);
-            }
-        }
-    }
-
-    @Override
-    public List<BeanMethodInterceptor> getBeanMethodInterceptors() {
-        return beanMethodInterceptors;
     }
 
     /**
