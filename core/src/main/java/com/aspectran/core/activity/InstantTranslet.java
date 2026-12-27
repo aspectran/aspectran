@@ -133,6 +133,11 @@ public class InstantTranslet implements Translet {
     }
 
     @Override
+    public <V> V getSessionAdaptee(boolean create) {
+        return (hasSessionAdapter() ? activity.getSessionAdapter().getAdaptee(create) : null);
+    }
+
+    @Override
     public <V> V getRequestAdaptee() {
         return getRequestAdapter().getAdaptee();
     }

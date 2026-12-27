@@ -131,11 +131,27 @@ public interface Translet {
     ResponseAdapter getResponseAdapter();
 
     /**
-     * Returns the underlying, native session object from the environment (e.g., HttpSession).
+     * Returns the underlying, native session object from the environment (e.g., HttpSession),
+     * if one currently exists.
+     * <p>This method does not create a new session if one does not already exist,
+     * returning {@code null} instead. To ensure a session is created if absent,
+     * use {@link #getSessionAdaptee(boolean)} with {@code true}.</p>
      * @param <V> the type of the session adaptee
-     * @return the native session object
+     * @return the native session object, or {@code null} if no session exists
      */
     <V> V getSessionAdaptee();
+
+    /**
+     * Returns the underlying, native session object from the environment (e.g., HttpSession).
+     * @param create {@code true} to create a new session if one does not exist;
+     *               {@code false} to return {@code null} if there is no current session
+     * @param <V> the type of the session adaptee
+     * @return the native session object, or {@code null} if {@code create} is false and no session exists
+     */
+    default <V> V getSessionAdaptee(boolean create) {
+        SessionAdapter sessionAdapter = getSessionAdapter();
+        return (sessionAdapter != null ? sessionAdapter.getAdaptee(create) : null);
+    }
 
     /**
      * Returns the underlying, native request object from the environment (e.g., HttpServletRequest).

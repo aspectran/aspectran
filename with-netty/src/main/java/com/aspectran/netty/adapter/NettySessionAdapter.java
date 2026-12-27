@@ -88,7 +88,13 @@ public class NettySessionAdapter extends AbstractSessionAdapter {
     @Override
     @SuppressWarnings("unchecked")
     public <T> T getAdaptee() {
-        return (T) getSession(true);
+        return (T) getSession(false);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getAdaptee(boolean create) {
+        return (T) getSession(create);
     }
 
     @Override

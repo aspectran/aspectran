@@ -39,11 +39,29 @@ import java.util.stream.Collectors;
 public interface SessionAdapter {
 
     /**
-     * Returns the underlying native session object that this adapter wraps.
+     * Returns the underlying native session object that this adapter wraps,
+     * if one currently exists.
+     * <p>Unlike earlier versions, this method does not create a new session
+     * if one does not already exist, returning {@code null} instead.
+     * To ensure a session is created if absent, use {@link #getAdaptee(boolean)}
+     * with {@code true}.</p>
      * @param <T> the type of the adaptee object
-     * @return the adaptee object
+     * @return the adaptee object, or {@code null} if no session exists
      */
+    @Nullable
     <T> T getAdaptee();
+
+    /**
+     * Returns the underlying native session object that this adapter wraps.
+     * @param create {@code true} to create a new session if one does not exist;
+     *               {@code false} to return {@code null} if there is no current session
+     * @param <T> the type of the adaptee object
+     * @return the adaptee object, or {@code null} if {@code create} is false and no session exists
+     */
+    @Nullable
+    default <T> T getAdaptee(boolean create) {
+        return getAdaptee();
+    }
 
     /**
      * Returns the session scope associated with this session.

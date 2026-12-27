@@ -45,12 +45,22 @@ public class HttpSessionAdapter extends AbstractSessionAdapter {
 
     /**
      * {@inheritDoc}
-     * <p>Returns the underlying {@link HttpSession}, creating it if necessary.</p>
+     * <p>Returns the underlying {@link HttpSession} if one exists, or {@code null} otherwise.</p>
      */
     @Override
     @SuppressWarnings("unchecked")
     public <T> T getAdaptee() {
-        return (T)getSession(true);
+        return (T)getSession(false);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>Returns the underlying {@link HttpSession}, creating it if {@code create} is true.</p>
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getAdaptee(boolean create) {
+        return (T)getSession(create);
     }
 
     /**
@@ -91,8 +101,12 @@ public class HttpSessionAdapter extends AbstractSessionAdapter {
         return (session != null ? session.getMaxInactiveInterval() : 0);
     }
 
+    @Override
     public void setMaxInactiveInterval(int interval) {
-        getSession(true).setMaxInactiveInterval(interval);
+        HttpSession session = getSession(true);
+        if (session != null) {
+            session.setMaxInactiveInterval(interval);
+        }
     }
 
     /**
@@ -123,7 +137,10 @@ public class HttpSessionAdapter extends AbstractSessionAdapter {
     @Override
     public void setAttribute(String name, Object value) {
         if (value != null) {
-            getSession(true).setAttribute(name, value);
+            HttpSession session = getSession(true);
+            if (session != null) {
+                session.setAttribute(name, value);
+            }
         } else {
             HttpSession session = getSession(false);
             if (session != null) {
@@ -182,7 +199,8 @@ public class HttpSessionAdapter extends AbstractSessionAdapter {
      * @return the session, or {@code null} if {@code create} is false and no session exists
      */
     public HttpSession getSession(boolean create) {
-        return ((HttpServletRequest)super.getAdaptee()).getSession(create);
+        HttpServletRequest request = super.getAdaptee();
+        return (request != null ? request.getSession(create) : null);
     }
 
 }

@@ -65,7 +65,8 @@ public class SessionFlashMapManager extends AbstractFlashMapManager {
     protected Object getFlashMapsMutex(@NonNull Translet translet) {
         if (translet.hasSessionAdapter()) {
             SessionAdapter sessionAdapter = translet.getSessionAdapter();
-            return sessionAdapter.getAdaptee();
+            Object adaptee = sessionAdapter.getAdaptee();
+            return (adaptee != null ? adaptee : super.getFlashMapsMutex(translet));
         }
         return null;
     }

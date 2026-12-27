@@ -60,12 +60,22 @@ public class TowSessionAdapter extends AbstractSessionAdapter {
 
     /**
      * {@inheritDoc}
-     * <p>Returns the underlying Undertow {@link Session}, creating it if necessary.
+     * <p>Returns the underlying Undertow {@link Session} if one exists, or {@code null} otherwise.</p>
      */
     @Override
     @SuppressWarnings("unchecked")
     public <T> T getAdaptee() {
-        return (T)getSession(true);
+        return (T)getSession(false);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>Returns the underlying Undertow {@link Session}, creating it if {@code create} is true.</p>
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getAdaptee(boolean create) {
+        return (T)getSession(create);
     }
 
     @Override

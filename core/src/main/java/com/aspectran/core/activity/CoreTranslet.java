@@ -149,6 +149,12 @@ public class CoreTranslet extends AbstractTranslet {
     }
 
     @Override
+    public <V> V getSessionAdaptee(boolean create) {
+        SessionAdapter sessionAdapter = getSessionAdapter();
+        return (sessionAdapter != null ? sessionAdapter.getAdaptee(create) : null);
+    }
+
+    @Override
     public <V> V getRequestAdaptee() {
         return getRequestAdapter().getAdaptee();
     }
