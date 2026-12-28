@@ -60,6 +60,10 @@ public class LocalResourceManager extends ResourceManager {
 
     private final SiblingClassLoader owner;
 
+    private File workResourceDir;
+
+    private File workResourceFile;
+
     /**
      * Constructs a resource manager without a specific location.
      * @param owner the SiblingClassLoader that owns this resource manager
@@ -116,6 +120,23 @@ public class LocalResourceManager extends ResourceManager {
                 sweepWorkResourceFiles();
             }
         }
+    }
+
+    /**
+     * Releases all cached resources and deletes any temporary working JAR resources.
+     */
+    @Override
+    public void release() {
+        super.release();
+        deleteWorkResources();
+    }
+
+    /**
+     * Invalidates the owning class loader's unified resource index when resources change.
+     */
+    @Override
+    protected void onResourceChanged() {
+        owner.invalidateResourceIndex();
     }
 
     /**
@@ -205,16 +226,48 @@ public class LocalResourceManager extends ResourceManager {
         }
         FileCopyUtils.copyFileToDirectory(target, workResourceDir);
         File workResourceFile = new File(workResourceDir, target.getName());
+        this.workResourceDir = workResourceDir;
+        this.workResourceFile = workResourceFile;
+        // Precompute the JAR URL prefix once to avoid repeated file.toURI() stat calls per entry
+        String jarUrlPrefix = ResourceUtils.JAR_URL_PREFIX + workResourceFile.toURI() + ResourceUtils.JAR_URL_SEPARATOR;
         try (JarFile jarFile = new JarFile(workResourceFile)) {
             for (Enumeration<JarEntry> entries = jarFile.entries(); entries.hasMoreElements(); ) {
                 JarEntry entry = entries.nextElement();
-                putResource(workResourceFile, entry);
+                putResource(jarUrlPrefix, entry);
             }
         }
         // Note: deleteOnExit executes in reverse order (LIFO).
         // Register the directory first so that the contained file is deleted before the directory.
         workResourceDir.deleteOnExit();
         workResourceFile.deleteOnExit();
+    }
+
+    /**
+     * Best-effort cleanup of the temporary JAR copy and its parent work directory.
+     * Failures are logged at debug level because open URL/JAR caches on some platforms
+     * may defer deletion until JVM exit via {@code deleteOnExit()}.
+     */
+    private void deleteWorkResources() {
+        if (workResourceFile != null) {
+            try {
+                Files.deleteIfExists(workResourceFile.toPath());
+            } catch (IOException e) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Failed to delete temp resource file: {}", workResourceFile, e);
+                }
+            }
+            workResourceFile = null;
+        }
+        if (workResourceDir != null) {
+            try {
+                Files.deleteIfExists(workResourceDir.toPath());
+            } catch (IOException e) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Failed to delete temp resource directory: {}", workResourceDir, e);
+                }
+            }
+            workResourceDir = null;
+        }
     }
 
     @Override

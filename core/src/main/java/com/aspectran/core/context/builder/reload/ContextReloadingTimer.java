@@ -90,7 +90,7 @@ public class ContextReloadingTimer {
     /**
      * Starts the timer to monitor for resource changes.
      */
-    public void start() {
+    public synchronized void start() {
         if (scanIntervalSeconds <= 0) {
             throw new IllegalArgumentException("scanIntervalSeconds must be greater than 0");
         }
@@ -102,18 +102,21 @@ public class ContextReloadingTimer {
         }
 
         executor = Executors.newSingleThreadScheduledExecutor(THREAD_FACTORY);
-        executor.scheduleAtFixedRate(task, 0, scanIntervalSeconds, TimeUnit.SECONDS);
+        // Delay the first scan by scanIntervalSeconds since timestamps were just recorded during setup
+        executor.scheduleWithFixedDelay(task, scanIntervalSeconds, scanIntervalSeconds, TimeUnit.SECONDS);
     }
 
     /**
      * Stops the timer and shuts down the underlying scheduler.
      */
-    public void stop() {
+    public synchronized void stop() {
         if (executor != null) {
             if (logger.isDebugEnabled()) {
                 logger.debug("Stopping ContextReloadingTimer...");
             }
-            executor.shutdownNow();
+            // Use shutdown() rather than shutdownNow() so an in-progress restart() running on
+            // the timer thread itself is not interrupted during context teardown and rebuild.
+            executor.shutdown();
             executor = null;
         }
     }

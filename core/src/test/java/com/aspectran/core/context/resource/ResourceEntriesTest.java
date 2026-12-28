@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.net.URL;
+import java.util.jar.JarEntry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,6 +54,18 @@ class ResourceEntriesTest {
         URL removed = entries.remove("/com\\example/MyClass.class");
         assertEquals(testUrl, removed);
         assertFalse(entries.containsKey("com/example/MyClass.class"));
+
+        assertEquals("", ResourceEntries.normalizeName("/"));
+        assertEquals("", ResourceEntries.normalizeName("//"));
+        assertEquals("", ResourceEntries.normalizeName(""));
+        assertNull(ResourceEntries.normalizeName(null));
+        assertNull(entries.getNormalized("com/example/MyClass.class"));
+
+        JarEntry jarEntry = new JarEntry("META-INF/sample.txt");
+        entries.putResource("jar:file:///tmp/sample.jar!/", jarEntry);
+        URL jarUrl = entries.getNormalized("META-INF/sample.txt");
+        assertNotNull(jarUrl);
+        assertEquals("jar:file:///tmp/sample.jar!/META-INF/sample.txt", jarUrl.toString());
     }
 
 }

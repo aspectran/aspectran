@@ -39,10 +39,17 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -150,6 +157,7 @@ class ContextReloadingTest {
         assertTrue(restartLatch.await(10, TimeUnit.SECONDS), "Context did not reload within 10 seconds");
 
         // 5. Verify reloaded state from the new context held by the lifecycle
+        assertFalse(lifeCycle.wasInterruptedDuringRestart());
         ActivityContext context2 = lifeCycle.getContext();
         assertNotNull(context2);
         SampleBean bean2 = context2.getBeanRegistry().getBean(beanId);
@@ -230,6 +238,58 @@ class ContextReloadingTest {
         assertEquals(ActivityContextBuilderException.class, lifeCycle.getRestartException().getClass());
     }
 
+    @Test
+    void testReloadTaskJarDeduplicationAndQuietPeriod() throws Exception {
+        Path jarPath = tempDir.resolve("bundle.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(jarPath))) {
+            jos.putNextEntry(new JarEntry("a.txt"));
+            jos.write("a".getBytes());
+            jos.closeEntry();
+            jos.putNextEntry(new JarEntry("b.txt"));
+            jos.write("b".getBytes());
+            jos.closeEntry();
+        }
+        Path extraFile = tempDir.resolve("extra.xml");
+        Files.writeString(extraFile, "<aspectran/>");
+
+        AtomicInteger restartCount = new AtomicInteger();
+        CountDownLatch taskLatch = new CountDownLatch(1);
+        ServiceLifeCycle countingLifeCycle = new ReloadTestLifeCycle(taskLatch) {
+            @Override
+            public void restart(String message) {
+                assertFalse(Thread.currentThread().isInterrupted());
+                restartCount.incrementAndGet();
+                taskLatch.countDown();
+            }
+        };
+
+        ContextReloadingTask task = new ContextReloadingTask(countingLifeCycle);
+        assertFalse(task.hasResources());
+        task.addResource(tempDir.resolve("missing.xml").toFile());
+        assertFalse(task.hasResources());
+
+        String jarPrefix = "jar:" + jarPath.toUri() + "!/";
+        List<URL> urls = List.of(
+                new URI(jarPrefix + "a.txt").toURL(),
+                new URI(jarPrefix + "b.txt").toURL(),
+                extraFile.toUri().toURL()
+        );
+        task.setResources(Collections.enumeration(urls));
+        task.addResource(extraFile.toFile());
+        assertTrue(task.hasResources());
+
+        // No change -> no restart
+        task.run();
+        assertEquals(0, restartCount.get());
+
+        // Modify JAR timestamp -> first run records change (quiet period), second run restarts
+        assertTrue(jarPath.toFile().setLastModified(jarPath.toFile().lastModified() + 2000));
+        task.run();
+        assertEquals(0, restartCount.get());
+        task.run();
+        assertEquals(1, restartCount.get());
+    }
+
     /**
      * Mock implementation of {@link ServiceLifeCycle} for testing context reloading.
      * It uses a {@link CountDownLatch} to signal when a restart has been triggered
@@ -244,6 +304,8 @@ class ContextReloadingTest {
         private volatile ActivityContext context;
 
         private volatile Exception restartException;
+
+        private volatile boolean interruptedDuringRestart;
 
         ReloadTestLifeCycle(CountDownLatch latch) {
             this.latch = latch;
@@ -265,6 +327,10 @@ class ContextReloadingTest {
             return restartException;
         }
 
+        boolean wasInterruptedDuringRestart() {
+            return interruptedDuringRestart;
+        }
+
         @Override
         public String getServiceName() {
             return ObjectUtils.simpleIdentityToString(this);
@@ -274,7 +340,13 @@ class ContextReloadingTest {
         public void restart(String message) {
             try {
                 builder.destroy();
+                if (Thread.currentThread().isInterrupted()) {
+                    this.interruptedDuringRestart = true;
+                }
                 this.context = builder.build();
+                if (Thread.currentThread().isInterrupted()) {
+                    this.interruptedDuringRestart = true;
+                }
             } catch (Exception e) {
                 this.restartException = e;
             } finally {

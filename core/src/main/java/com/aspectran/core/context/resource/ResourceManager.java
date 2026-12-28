@@ -68,6 +68,24 @@ public class ResourceManager {
     }
 
     /**
+     * Retrieves a single resource URL by its already-normalized name from the internal cache.
+     * @param normalizedName the normalized name of the resource
+     * @return the resource URL, or {@code null} if not found
+     */
+    @Nullable
+    URL getNormalizedResource(@NonNull String normalizedName) {
+        return resourceEntries.getNormalized(normalizedName);
+    }
+
+    /**
+     * Returns the underlying resource entries map.
+     * @return the resource entries map
+     */
+    ResourceEntries getResourceEntries() {
+        return resourceEntries;
+    }
+
+    /**
      * Returns an iterator over all cached resource URLs.
      * @return an iterator for the resource URLs
      */
@@ -91,6 +109,7 @@ public class ResourceManager {
      */
     protected void putResource(String resourceName, File file) throws InvalidResourceException {
         resourceEntries.putResource(resourceName, file);
+        onResourceChanged();
     }
 
     /**
@@ -101,6 +120,18 @@ public class ResourceManager {
      */
     protected void putResource(File file, JarEntry entry) throws InvalidResourceException {
         resourceEntries.putResource(file, entry);
+        onResourceChanged();
+    }
+
+    /**
+     * Adds a JAR-based resource to the cache using a precomputed JAR URL prefix.
+     * @param jarUrlPrefix the precomputed JAR URL prefix
+     * @param entry the entry within the JAR file
+     * @throws InvalidResourceException if the resource is invalid
+     */
+    protected void putResource(@NonNull String jarUrlPrefix, @NonNull JarEntry entry) throws InvalidResourceException {
+        resourceEntries.putResource(jarUrlPrefix, entry);
+        onResourceChanged();
     }
 
     /**
@@ -117,6 +148,13 @@ public class ResourceManager {
      */
     public void release() {
         resourceEntries.clear();
+        onResourceChanged();
+    }
+
+    /**
+     * Hook invoked when the managed resource entries are modified or cleared.
+     */
+    protected void onResourceChanged() {
     }
 
     /**
@@ -196,14 +234,11 @@ public class ResourceManager {
             return Collections.emptyEnumeration();
         }
 
-        if (StringUtils.startsWith(name, REGULAR_FILE_SEPARATOR_CHAR)) {
-            name = name.substring(1);
+        // Normalize once before scanning siblings to avoid repeated normalization per sibling
+        String nameToSearch = ResourceEntries.normalizeName(name);
+        if (nameToSearch == null) {
+            return Collections.emptyEnumeration();
         }
-        if (StringUtils.endsWith(name, REGULAR_FILE_SEPARATOR_CHAR)) {
-            name = name.substring(0, name.length() - 1);
-        }
-
-        String nameToSearch = name;
 
         return new Enumeration<>() {
             private URL next;
@@ -212,7 +247,7 @@ public class ResourceManager {
             private boolean hasNext() {
                 do {
                     if (siblings.hasNext()) {
-                        next = siblings.next().getResourceManager().getResource(nameToSearch);
+                        next = siblings.next().getResourceManager().getNormalizedResource(nameToSearch);
                     } else {
                         return false;
                     }
@@ -237,6 +272,8 @@ public class ResourceManager {
                 if (!noMore) {
                     if (parentResources != null && parentResources.hasMoreElements()) {
                         return parentResources.nextElement();
+                    } else {
+                        noMore = true;
                     }
                 }
                 if (next == null) {
@@ -309,8 +346,8 @@ public class ResourceManager {
 
         Set<String> uniqueLocations = new LinkedHashSet<>();
         for (String location : resourceLocations) {
-            if (location != null) {
-                String tempLocation = PathUtils.cleanPath(location);
+            String tempLocation = PathUtils.cleanPath(location);
+            if (tempLocation != null) {
                 if (StringUtils.endsWith(tempLocation, REGULAR_FILE_SEPARATOR_CHAR)) {
                     tempLocation = tempLocation.substring(0, tempLocation.length() - 1);
                 }

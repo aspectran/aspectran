@@ -15,7 +15,6 @@
  */
 package com.aspectran.core.context.resource;
 
-import com.aspectran.utils.StringUtils;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -75,13 +74,24 @@ public class ResourceEntries extends LinkedHashMap<String, URL> {
      * @throws InvalidResourceException if the resource URL is malformed
      */
     public void putResource(@NonNull File file, @NonNull JarEntry entry) throws InvalidResourceException {
+        String jarUrlPrefix = JAR_URL_PREFIX + file.toURI() + JAR_URL_SEPARATOR;
+        putResource(jarUrlPrefix, entry);
+    }
+
+    /**
+     * Adds a resource entry from a {@link JarEntry} using a precomputed JAR URL prefix.
+     * @param jarUrlPrefix the precomputed JAR URL prefix (e.g., {@code "jar:file:/path/to/file.jar!/"})
+     * @param entry the entry within the JAR file
+     * @throws InvalidResourceException if the resource URL is malformed
+     */
+    public void putResource(@NonNull String jarUrlPrefix, @NonNull JarEntry entry) throws InvalidResourceException {
         String resourceName = entry.getName();
         URL url;
         try {
             // e.g., "jar:file:///C:/proj/parser/jar/parser.jar!/test.xml"
-            url = new URI(JAR_URL_PREFIX + file.toURI() + JAR_URL_SEPARATOR + resourceName).toURL();
+            url = new URI(jarUrlPrefix + resourceName).toURL();
         } catch (URISyntaxException | MalformedURLException e) {
-            throw new InvalidResourceException("Invalid resource: " + file, e);
+            throw new InvalidResourceException("Invalid resource: " + jarUrlPrefix + resourceName, e);
         }
         put(resourceName, url);
     }
@@ -95,7 +105,7 @@ public class ResourceEntries extends LinkedHashMap<String, URL> {
      */
     @Override
     public URL put(@NonNull String name, URL url) {
-        String normalizedName = normalizeResourceName(name);
+        String normalizedName = normalizeName(name);
         return super.put(normalizedName != null ? normalizedName : name, url);
     }
 
@@ -103,6 +113,16 @@ public class ResourceEntries extends LinkedHashMap<String, URL> {
     public URL get(Object key) {
         String normalizedName = normalizeResourceName(key);
         return (normalizedName != null ? super.get(normalizedName) : null);
+    }
+
+    /**
+     * Retrieves a resource URL using an already-normalized resource name without re-normalizing it.
+     * @param normalizedName the normalized resource name
+     * @return the resource URL, or {@code null} if not found
+     */
+    @Nullable
+    URL getNormalized(@NonNull String normalizedName) {
+        return super.get(normalizedName);
     }
 
     @Override
@@ -118,18 +138,34 @@ public class ResourceEntries extends LinkedHashMap<String, URL> {
     }
 
     @Nullable
-    private String normalizeResourceName(@Nullable Object key) {
+    private static String normalizeResourceName(@Nullable Object key) {
         if (key instanceof String name) {
-            name = name.replace(WINDOWS_FILE_SEPARATOR_CHAR, REGULAR_FILE_SEPARATOR_CHAR);
-            if (StringUtils.startsWith(name, REGULAR_FILE_SEPARATOR_CHAR)) {
-                name = name.substring(1);
-            }
-            if (StringUtils.endsWith(name, REGULAR_FILE_SEPARATOR_CHAR)) {
-                name = name.substring(0, name.length() - 1);
-            }
-            return name;
+            return normalizeName(name);
         }
         return null;
+    }
+
+    /**
+     * Normalizes a resource name by replacing backslashes with forward slashes and
+     * stripping leading and trailing slashes.
+     * @param name the raw resource name
+     * @return the normalized resource name, or {@code null} if {@code name} is {@code null}
+     */
+    @Nullable
+    static String normalizeName(@Nullable String name) {
+        if (name == null) {
+            return null;
+        }
+        String normalized = name.replace(WINDOWS_FILE_SEPARATOR_CHAR, REGULAR_FILE_SEPARATOR_CHAR);
+        int start = 0;
+        int end = normalized.length();
+        if (end > 0 && normalized.charAt(0) == REGULAR_FILE_SEPARATOR_CHAR) {
+            start = 1;
+        }
+        if (end > start && normalized.charAt(end - 1) == REGULAR_FILE_SEPARATOR_CHAR) {
+            end--;
+        }
+        return (start == 0 && end == normalized.length()) ? normalized : normalized.substring(start, end);
     }
 
 }

@@ -22,10 +22,15 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.net.JarURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import static com.aspectran.utils.ResourceUtils.JAR_URL_SEPARATOR;
 import static com.aspectran.utils.ResourceUtils.URL_PROTOCOL_JAR;
 
 /**
@@ -42,11 +47,13 @@ public class ContextReloadingTask implements Runnable {
 
     private final ServiceLifeCycle serviceLifeCycle;
 
-    private final Map<String, Long> modifiedTimeMap = new HashMap<>();
+    private final Map<String, MonitoredResource> resourceMap = new HashMap<>();
+
+    private final List<MonitoredResource> resourceList = new ArrayList<>();
 
     private boolean changeDetectedInPreviousRun;
 
-    private boolean restarting;
+    private volatile boolean restarting;
 
     /**
      * Instantiates a new ContextReloadingTask.
@@ -61,22 +68,33 @@ public class ContextReloadingTask implements Runnable {
      * @param resources an enumeration of resource URLs, typically from a classloader
      */
     public void setResources(Enumeration<URL> resources) {
-        if (resources != null) {
-            while (resources.hasMoreElements()) {
-                URL url = resources.nextElement();
-                try {
-                    File file;
-                    if (URL_PROTOCOL_JAR.equals(url.getProtocol())) {
-                        JarURLConnection conn = (JarURLConnection)url.openConnection();
-                        URL jarFileUrl = conn.getJarFileURL();
-                        file = new File(jarFileUrl.toURI());
-                    } else {
-                        file = new File(url.toURI());
+        if (resources == null) {
+            return;
+        }
+        Set<String> seenJarPrefixes = new HashSet<>();
+        while (resources.hasMoreElements()) {
+            URL url = resources.nextElement();
+            try {
+                File file;
+                if (URL_PROTOCOL_JAR.equals(url.getProtocol())) {
+                    // Deduplicate entries within the same JAR before opening a JarURLConnection
+                    String path = url.getPath();
+                    int sepIndex = path.indexOf(JAR_URL_SEPARATOR);
+                    if (sepIndex != -1) {
+                        String jarPrefix = path.substring(0, sepIndex);
+                        if (!seenJarPrefixes.add(jarPrefix)) {
+                            continue;
+                        }
                     }
-                    addResource(file);
-                } catch (Exception e) {
-                    logger.error("Failed to inspect resource for context reloading: {}", url, e);
+                    JarURLConnection conn = (JarURLConnection)url.openConnection();
+                    URL jarFileUrl = conn.getJarFileURL();
+                    file = new File(jarFileUrl.toURI());
+                } else {
+                    file = new File(url.toURI());
                 }
+                addResource(file);
+            } catch (Exception e) {
+                logger.error("Failed to inspect resource for context reloading: {}", url, e);
             }
         }
     }
@@ -86,8 +104,21 @@ public class ContextReloadingTask implements Runnable {
      * @param file the resource file to monitor
      */
     public void addResource(File file) {
-        if (file != null && file.exists()) {
-            modifiedTimeMap.put(file.getAbsolutePath(), file.lastModified());
+        if (file == null) {
+            return;
+        }
+        File absFile = file.getAbsoluteFile();
+        long lastModified = absFile.lastModified();
+        if (lastModified != 0L || absFile.exists()) {
+            String filePath = absFile.getPath();
+            MonitoredResource existing = resourceMap.get(filePath);
+            if (existing != null) {
+                existing.lastModified = lastModified;
+            } else {
+                MonitoredResource resource = new MonitoredResource(absFile, lastModified);
+                resourceMap.put(filePath, resource);
+                resourceList.add(resource);
+            }
         }
     }
 
@@ -96,7 +127,7 @@ public class ContextReloadingTask implements Runnable {
      * @return {@code true} if one or more monitored resources exist, otherwise {@code false}.
      */
     public boolean hasResources() {
-        return !modifiedTimeMap.isEmpty();
+        return !resourceList.isEmpty();
     }
 
     /**
@@ -105,7 +136,7 @@ public class ContextReloadingTask implements Runnable {
      */
     @Override
     public void run() {
-        if (restarting || modifiedTimeMap.isEmpty()) {
+        if (restarting || resourceList.isEmpty()) {
             return;
         }
 
@@ -124,19 +155,16 @@ public class ContextReloadingTask implements Runnable {
 
     private boolean hasChanged() {
         boolean changed = false;
-        for (Map.Entry<String, Long> entry : modifiedTimeMap.entrySet()) {
-            String filePath = entry.getKey();
-            long prevLastModifiedTime = entry.getValue();
-            File file = new File(filePath);
-            long lastModifiedTime = file.lastModified();
-            if (prevLastModifiedTime != lastModifiedTime) {
-                entry.setValue(lastModifiedTime);
+        for (MonitoredResource resource : resourceList) {
+            long lastModifiedTime = resource.file.lastModified();
+            if (resource.lastModified != lastModifiedTime) {
+                resource.lastModified = lastModifiedTime;
                 changed = true;
                 if (logger.isDebugEnabled()) {
-                    if (lastModifiedTime > 0) {
-                        logger.debug("Detected modified resource: {}", filePath);
+                    if (lastModifiedTime > 0L) {
+                        logger.debug("Detected modified resource: {}", resource.file.getPath());
                     } else {
-                        logger.debug("Detected deleted resource: {}", filePath);
+                        logger.debug("Detected deleted resource: {}", resource.file.getPath());
                     }
                 }
             }
@@ -153,10 +181,27 @@ public class ContextReloadingTask implements Runnable {
             String message = "Resource file changes have been detected; restarting after a quiet period.";
             serviceLifeCycle.restart(message);
         } catch (Exception e) {
-            // ignore
+            logger.error("Failed to restart service after resource changes", e);
         } finally {
             restarting = false;
         }
+    }
+
+    /**
+     * Holds a cached absolute {@link File} reference and its last known modification timestamp
+     * to avoid per-scan {@code File} allocation and {@code Long} boxing.
+     */
+    private static final class MonitoredResource {
+
+        private final File file;
+
+        private long lastModified;
+
+        MonitoredResource(File file, long lastModified) {
+            this.file = file;
+            this.lastModified = lastModified;
+        }
+
     }
 
 }

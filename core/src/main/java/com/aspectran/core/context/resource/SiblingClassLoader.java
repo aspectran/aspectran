@@ -24,17 +24,22 @@ import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.net.URLConnection;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.aspectran.utils.ClassUtils.PACKAGE_SEPARATOR_CHAR;
 
@@ -49,6 +54,10 @@ import static com.aspectran.utils.ClassUtils.PACKAGE_SEPARATOR_CHAR;
  * (each with its own class loader) to share classes and resources as if they were in the same
  * logical classpath. It is also the foundation for the hot-reloading feature, enabling dynamic
  * updates to the application without a full restart.</p>
+ *
+ * <p>For fast lookups across large sibling hierarchies, the root loader lazily builds and caches
+ * a flattened {@link ResourceIndex} combining all sibling loaders and their resource entries.
+ * Any structural change or {@link #reload()} invalidates the cached index.</p>
  *
  * @see ResourceManager
  * @see LocalResourceManager
@@ -78,13 +87,16 @@ public final class SiblingClassLoader extends ClassLoader {
     private final List<SiblingClassLoader> siblings = new CopyOnWriteArrayList<>();
 
     /** A set of fully qualified class names to be excluded from this class loader. */
-    private Set<String> excludeClassNames;
+    private volatile Set<String> excludeClassNames;
 
     /** A set of package names to be excluded from this class loader. */
-    private Set<String> excludePackageNames;
+    private volatile Set<String> excludePackageNames;
 
     /** A counter for how many times this class loader has been reloaded. */
-    private int reloadedCount;
+    private final AtomicInteger reloadedCount = new AtomicInteger();
+
+    /** Flattened sibling list and unified resource lookup index cached on the root loader. */
+    private volatile ResourceIndex resourceIndex;
 
     /**
      * Creates a new root SiblingClassLoader with the default parent class loader.
@@ -230,16 +242,17 @@ public final class SiblingClassLoader extends ClassLoader {
      * Any class within these packages will be loaded by the parent class loader.
      * @param packageNames package names to exclude (e.g., "java.lang", "com.mycorp.shared")
      */
-    public void excludePackage(String... packageNames) {
+    public synchronized void excludePackage(String... packageNames) {
         if (packageNames != null && packageNames.length > 0) {
+            Set<String> newSet = (excludePackageNames != null ? new HashSet<>(excludePackageNames) : new HashSet<>());
             for (String packageName : packageNames) {
-                if (excludePackageNames == null) {
-                    excludePackageNames = new HashSet<>();
+                if (packageName != null) {
+                    newSet.add(packageName + PACKAGE_SEPARATOR_CHAR);
                 }
-                excludePackageNames.add(packageName + PACKAGE_SEPARATOR_CHAR);
             }
+            this.excludePackageNames = (newSet.isEmpty() ? null : Set.copyOf(newSet));
         } else {
-            excludePackageNames = null;
+            this.excludePackageNames = null;
         }
     }
 
@@ -248,18 +261,17 @@ public final class SiblingClassLoader extends ClassLoader {
      * The specified classes will be loaded by the parent class loader.
      * @param classNames fully qualified class names to exclude (e.g., "com.mycorp.LegacyClass")
      */
-    public void excludeClass(String... classNames) {
+    public synchronized void excludeClass(String... classNames) {
         if (classNames != null && classNames.length > 0) {
+            Set<String> newSet = (excludeClassNames != null ? new HashSet<>(excludeClassNames) : new HashSet<>());
             for (String className : classNames) {
-                if (!isExcludedPackage(className)) {
-                    if (excludeClassNames == null) {
-                        excludeClassNames = new HashSet<>();
-                    }
-                    excludeClassNames.add(className);
+                if (className != null && !isExcludedPackage(className)) {
+                    newSet.add(className);
                 }
             }
+            this.excludeClassNames = (newSet.isEmpty() ? null : Set.copyOf(newSet));
         } else {
-            excludeClassNames = null;
+            this.excludeClassNames = null;
         }
     }
 
@@ -278,8 +290,9 @@ public final class SiblingClassLoader extends ClassLoader {
      * @return true if the class is in an excluded package, false otherwise
      */
     private boolean isExcludedPackage(String className) {
-        if (excludePackageNames != null) {
-            for (String packageName : excludePackageNames) {
+        Set<String> packageNames = excludePackageNames;
+        if (packageNames != null) {
+            for (String packageName : packageNames) {
                 if (className.startsWith(packageName)) {
                     return true;
                 }
@@ -294,7 +307,8 @@ public final class SiblingClassLoader extends ClassLoader {
      * @return true if the class is excluded by name, false otherwise
      */
     private boolean isExcludedClass(String className) {
-        return (excludeClassNames != null && excludeClassNames.contains(className));
+        Set<String> classNames = excludeClassNames;
+        return (classNames != null && classNames.contains(className));
     }
 
     /**
@@ -336,6 +350,7 @@ public final class SiblingClassLoader extends ClassLoader {
      */
     private int addSibling(SiblingClassLoader sibling) {
         siblings.add(sibling);
+        invalidateResourceIndex();
         return siblings.size();
     }
 
@@ -376,8 +391,11 @@ public final class SiblingClassLoader extends ClassLoader {
      * This clears all cached resources and forces them to be re-discovered from their locations.
      * @throws InvalidResourceException if an error occurs during the reload
      */
-    public synchronized void reload() throws InvalidResourceException {
-        reload(root);
+    public void reload() throws InvalidResourceException {
+        synchronized (root) {
+            root.invalidateResourceIndex();
+            reload(root);
+        }
     }
 
     /**
@@ -413,7 +431,7 @@ public final class SiblingClassLoader extends ClassLoader {
      * Increments the reload counter.
      */
     private void increaseReloadedCount() {
-        reloadedCount++;
+        reloadedCount.incrementAndGet();
     }
 
     /**
@@ -428,6 +446,7 @@ public final class SiblingClassLoader extends ClassLoader {
             }
             this.siblings.remove(sibling);
         }
+        invalidateResourceIndex();
     }
 
     /**
@@ -445,17 +464,25 @@ public final class SiblingClassLoader extends ClassLoader {
             // First, check if the class has already been loaded
             Class<?> c = findLoadedClass(name);
             if (c == null) {
-                try {
-                    // Second, search from local/sibling repositories
-                    c = findClass(name);
-                } catch (ClassNotFoundException e) {
-                    // ignored
+                // Skip local/sibling search for java.* packages which cannot be defined by user class loaders
+                if (!name.startsWith("java.")) {
+                    try {
+                        // Second, search from local/sibling repositories without throwing on miss
+                        c = findLocalClass(name);
+                    } catch (ClassNotFoundException e) {
+                        // ignored
+                    }
                 }
                 if (c == null) {
                     // If not found locally, delegate to the parent classloader
                     ClassLoader parent = root.getParent();
                     if (parent != null) {
-                        c = Class.forName(name, false, parent);
+                        if (name.startsWith("[")) {
+                            c = Class.forName(name, false, parent);
+                        } else {
+                            // Avoid @CallerSensitive / JNI Class.forName overhead for normal class names
+                            c = parent.loadClass(name);
+                        }
                     } else {
                         // If no parent, use the system class loader
                         c = findSystemClass(name);
@@ -476,15 +503,31 @@ public final class SiblingClassLoader extends ClassLoader {
      * @throws ClassNotFoundException if the class could not be found
      */
     @Override
+    @NonNull
     public Class<?> findClass(String name) throws ClassNotFoundException {
         Objects.requireNonNull(name);
-        try  {
+        Class<?> c = findLocalClass(name);
+        if (c == null) {
+            throw new ClassNotFoundException(name);
+        }
+        return c;
+    }
+
+    /**
+     * Attempts to load and define a class from local or sibling resources without
+     * constructing a {@link ClassNotFoundException} when the class is absent.
+     * @param name the fully qualified name of the class
+     * @return the defined {@code Class}, or {@code null} if not found or excluded
+     * @throws ClassNotFoundException if the class bytes exist but cannot be read
+     */
+    @Nullable
+    private Class<?> findLocalClass(@NonNull String name) throws ClassNotFoundException {
+        try {
             byte[] classData = loadClassData(name);
             if (classData != null) {
                 return defineClass(name, classData, 0, classData.length);
-            } else {
-                throw new ClassNotFoundException(name);
             }
+            return null;
         } catch (InvalidResourceException e) {
             throw new ClassNotFoundException(name, e);
         }
@@ -497,22 +540,27 @@ public final class SiblingClassLoader extends ClassLoader {
      * @throws InvalidResourceException if the class file is found but cannot be read
      */
     private byte @Nullable [] loadClassData(String className) throws InvalidResourceException {
-        if (isExcluded(className)) {
+        ResourceIndex index = getResourceIndex();
+        if (index.isEmpty() || isExcluded(className)) {
             return null;
         }
 
         String resourceName = ResourceManager.classNameToResourceName(className);
-        Enumeration<URL> res = ResourceManager.findResources(resourceName, getAllSiblings());
-        URL url = null;
-        if (res.hasMoreElements()) {
-            url = res.nextElement();
-        }
+        URL url = index.findFirst(resourceName);
         if (url == null) {
             return null;
         }
 
-        try (InputStream input = url.openStream()) {
-            return input.readAllBytes();
+        try {
+            URLConnection conn = url.openConnection();
+            long contentLength = conn.getContentLengthLong();
+            try (InputStream input = conn.getInputStream()) {
+                // Pre-size the byte array via readNBytes when content length is known
+                if (contentLength > 0 && contentLength <= Integer.MAX_VALUE) {
+                    return input.readNBytes((int)contentLength);
+                }
+                return input.readAllBytes();
+            }
         } catch (IOException e) {
             throw new InvalidResourceException("Unable to read class file: " + url, e);
         }
@@ -554,7 +602,14 @@ public final class SiblingClassLoader extends ClassLoader {
         if (parent != null) {
             parentResources = parent.getResources(name);
         }
-        return ResourceManager.findResources(name, getAllSiblings(), parentResources);
+        Enumeration<URL> localResources = findResources(name);
+        if (parentResources == null) {
+            return localResources;
+        }
+        if (!localResources.hasMoreElements()) {
+            return parentResources;
+        }
+        return new CombinedEnumeration(parentResources, localResources);
     }
 
     /**
@@ -563,14 +618,15 @@ public final class SiblingClassLoader extends ClassLoader {
      * @return a {@link URL} for the resource, or {@code null} if not found
      */
     @Override
+    @Nullable
     public URL findResource(String name) {
         Objects.requireNonNull(name);
-        URL url = null;
-        Enumeration<URL> res = ResourceManager.findResources(name, getAllSiblings());
-        if (res.hasMoreElements()) {
-            url = res.nextElement();
+        ResourceIndex index = getResourceIndex();
+        if (index.isEmpty()) {
+            return null;
         }
-        return url;
+        String normalizedName = ResourceEntries.normalizeName(name);
+        return (normalizedName != null ? index.findFirst(normalizedName) : null);
     }
 
     /**
@@ -582,7 +638,12 @@ public final class SiblingClassLoader extends ClassLoader {
     @NonNull
     public Enumeration<URL> findResources(String name) {
         Objects.requireNonNull(name);
-        return ResourceManager.findResources(name, getAllSiblings());
+        ResourceIndex index = getResourceIndex();
+        if (index.isEmpty()) {
+            return Collections.emptyEnumeration();
+        }
+        String normalizedName = ResourceEntries.normalizeName(name);
+        return (normalizedName != null ? index.findAll(normalizedName) : Collections.emptyEnumeration());
     }
 
     /**
@@ -600,7 +661,93 @@ public final class SiblingClassLoader extends ClassLoader {
      */
     @NonNull
     public Iterator<SiblingClassLoader> getAllSiblings() {
-        return getSiblings(root);
+        return new ArrayIterator<>(getResourceIndex().siblings);
+    }
+
+    /**
+     * Invalidates the unified resource index cached on the root class loader.
+     */
+    void invalidateResourceIndex() {
+        if (root.resourceIndex != null) {
+            root.resourceIndex = null;
+        }
+    }
+
+    /**
+     * Returns the unified resource index from the root class loader, building it lazily if needed.
+     * @return the cached or newly built {@link ResourceIndex}
+     */
+    @NonNull
+    private ResourceIndex getResourceIndex() {
+        ResourceIndex index = root.resourceIndex;
+        if (index == null) {
+            index = root.buildResourceIndex();
+        }
+        return index;
+    }
+
+    /**
+     * Traverses the sibling hierarchy in breadth-first order to construct an immutable
+     * {@link ResourceIndex} containing the flattened sibling array and merged resource map.
+     * @return the built {@link ResourceIndex}
+     */
+    @NonNull
+    private synchronized ResourceIndex buildResourceIndex() {
+        ResourceIndex index = this.resourceIndex;
+        if (index != null) {
+            return index;
+        }
+        List<SiblingClassLoader> list = new ArrayList<>();
+        Deque<SiblingClassLoader> queue = new ArrayDeque<>();
+        queue.add(this);
+        int totalResources = 0;
+        while (!queue.isEmpty()) {
+            SiblingClassLoader current = queue.poll();
+            list.add(current);
+            ResourceManager rm = current.getResourceManager();
+            if (rm != null) {
+                totalResources += rm.getNumberOfResources();
+            }
+            List<SiblingClassLoader> children = current.getSiblings();
+            if (!children.isEmpty()) {
+                queue.addAll(children);
+            }
+        }
+        SiblingClassLoader[] allSiblings = list.toArray(new SiblingClassLoader[0]);
+        Map<String, Object> entries;
+        if (totalResources == 0) {
+            entries = Collections.emptyMap();
+        } else {
+            entries = HashMap.newHashMap(totalResources);
+            for (SiblingClassLoader sibling : allSiblings) {
+                ResourceManager rm = sibling.getResourceManager();
+                if (rm != null && rm.getNumberOfResources() > 0) {
+                    for (Map.Entry<String, URL> entry : rm.getResourceEntries().entrySet()) {
+                        String key = entry.getKey();
+                        URL url = entry.getValue();
+                        if (url == null) {
+                            continue;
+                        }
+                        Object existing = entries.get(key);
+                        if (existing == null) {
+                            entries.put(key, url);
+                        } else if (existing instanceof URL existingUrl) {
+                            List<URL> urls = new ArrayList<>(4);
+                            urls.add(existingUrl);
+                            urls.add(url);
+                            entries.put(key, urls);
+                        } else if (existing instanceof List<?> existingList) {
+                            @SuppressWarnings("unchecked")
+                            List<URL> urls = (List<URL>)existingList;
+                            urls.add(url);
+                        }
+                    }
+                }
+            }
+        }
+        index = new ResourceIndex(allSiblings, entries);
+        this.resourceIndex = index;
+        return index;
     }
 
     @Override
@@ -619,35 +766,153 @@ public final class SiblingClassLoader extends ClassLoader {
         tsb.append("resourceLocation", resourceLocation);
         tsb.append("numberOfResources", resourceManager.getNumberOfResources());
         tsb.appendSize("numberOfSiblings", siblings);
-        tsb.append("reloadedCount", reloadedCount);
+        tsb.append("reloadedCount", reloadedCount.get());
         return tsb.toString();
     }
 
     /**
-     * Returns a custom iterator to traverse the nested hierarchy of siblings.
-     * @param root the starting root class loader
-     * @return an iterator for the sibling hierarchy
+     * Immutable snapshot of the flattened sibling hierarchy and merged resource entries.
+     * Unique entries store a {@link URL} directly to avoid list allocation, while entries
+     * present in multiple siblings store a {@link List} of URLs in breadth-first order.
      */
-    @NonNull
-    private static Iterator<SiblingClassLoader> getSiblings(@NonNull SiblingClassLoader root) {
-        Deque<SiblingClassLoader> queue = new ArrayDeque<>();
-        queue.add(root);
-        return new Iterator<>() {
-            @Override
-            public boolean hasNext() {
-                return !queue.isEmpty();
-            }
+    private static final class ResourceIndex {
 
-            @Override
-            public SiblingClassLoader next() {
-                SiblingClassLoader current = queue.poll();
-                if (current == null) {
-                    throw new NoSuchElementException();
-                }
-                queue.addAll(current.getSiblings());
-                return current;
+        private final SiblingClassLoader[] siblings;
+
+        private final Map<String, Object> entries;
+
+        ResourceIndex(SiblingClassLoader[] siblings, Map<String, Object> entries) {
+            this.siblings = siblings;
+            this.entries = entries;
+        }
+
+        boolean isEmpty() {
+            return entries.isEmpty();
+        }
+
+        @Nullable
+        URL findFirst(@NonNull String normalizedName) {
+            Object value = entries.get(normalizedName);
+            if (value instanceof URL url) {
+                return url;
             }
-        };
+            if (value instanceof List<?> list) {
+                return (URL)list.getFirst();
+            }
+            return null;
+        }
+
+        @NonNull
+        Enumeration<URL> findAll(@NonNull String normalizedName) {
+            Object value = entries.get(normalizedName);
+            if (value == null) {
+                return Collections.emptyEnumeration();
+            }
+            if (value instanceof URL url) {
+                return new SingleUrlEnumeration(url);
+            }
+            @SuppressWarnings("unchecked")
+            List<URL> list = (List<URL>)value;
+            return Collections.enumeration(list);
+        }
+
+    }
+
+    /**
+     * Lightweight {@link Enumeration} backed by a single {@link URL}.
+     */
+    private static final class SingleUrlEnumeration implements Enumeration<URL> {
+
+        private final URL url;
+
+        private boolean hasMore = true;
+
+        SingleUrlEnumeration(@NonNull URL url) {
+            this.url = url;
+        }
+
+        @Override
+        public boolean hasMoreElements() {
+            return hasMore;
+        }
+
+        @Override
+        public URL nextElement() {
+            if (!hasMore) {
+                throw new NoSuchElementException();
+            }
+            hasMore = false;
+            return url;
+        }
+
+    }
+
+    /**
+     * {@link Enumeration} that yields all elements from the first enumeration followed by the second.
+     */
+    private static final class CombinedEnumeration implements Enumeration<URL> {
+
+        private final Enumeration<URL> first;
+
+        private final Enumeration<URL> second;
+
+        private boolean firstDone;
+
+        CombinedEnumeration(@NonNull Enumeration<URL> first, @NonNull Enumeration<URL> second) {
+            this.first = first;
+            this.second = second;
+        }
+
+        @Override
+        public boolean hasMoreElements() {
+            if (!firstDone) {
+                if (first.hasMoreElements()) {
+                    return true;
+                }
+                firstDone = true;
+            }
+            return second.hasMoreElements();
+        }
+
+        @Override
+        public URL nextElement() {
+            if (!firstDone) {
+                if (first.hasMoreElements()) {
+                    return first.nextElement();
+                }
+                firstDone = true;
+            }
+            return second.nextElement();
+        }
+
+    }
+
+    /**
+     * Simple {@link Iterator} over a fixed array without intermediate collection wrappers.
+     */
+    private static final class ArrayIterator<T> implements Iterator<T> {
+
+        private final T[] array;
+
+        private int index;
+
+        ArrayIterator(T @NonNull [] array) {
+            this.array = array;
+        }
+
+        @Override
+        public boolean hasNext() {
+            return (index < array.length);
+        }
+
+        @Override
+        public T next() {
+            if (index >= array.length) {
+                throw new NoSuchElementException();
+            }
+            return array[index++];
+        }
+
     }
 
 }
