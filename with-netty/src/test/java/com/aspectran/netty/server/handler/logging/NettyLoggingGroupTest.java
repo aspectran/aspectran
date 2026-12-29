@@ -31,7 +31,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.slf4j.MDC;
 
 import java.io.File;
 import java.net.URI;
@@ -83,14 +82,14 @@ class NettyLoggingGroupTest {
             apiContext.addWebSocketEndpoint("/chat", new AbstractNettyWebSocketEndpoint() {
                 @Override
                 public void onMessage(NettyWebSocketSession session, String text) {
-                    String group = MDC.get(LoggingGroupHelper.LOGGING_GROUP);
+                    String group = LoggingGroupHelper.get();
                     session.sendText("group:" + group);
                 }
             });
             apiContext.addWebSocketEndpoint("/special/chat", new AbstractNettyWebSocketEndpoint() {
                 @Override
                 public void onMessage(NettyWebSocketSession session, String text) {
-                    String group = MDC.get(LoggingGroupHelper.LOGGING_GROUP);
+                    String group = LoggingGroupHelper.get();
                     session.sendText("group:" + group);
                 }
             });
@@ -204,8 +203,8 @@ class NettyLoggingGroupTest {
     }
 
     @Test
-    void testMdcNotLeakedToCurrentThread() {
-        assertNull(MDC.get(LoggingGroupHelper.LOGGING_GROUP), "MDC should not have leaked to calling thread");
+    void testLoggingGroupNotLeakedToCurrentThread() {
+        assertNull(LoggingGroupHelper.get(), "Logging group should not have leaked to calling thread");
     }
 
 }

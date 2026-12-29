@@ -154,7 +154,7 @@ CLASSPATH="$BASE_DIR/lib/*"
 ASPECTRAN_CONFIG="$BASE_DIR/config/aspectran-config.apon"
 
 if [ "$DEBUG_MODE" = true ]; then
-  LOGGING_CONFIG="$BASE_DIR/config/logging/logback-debug.xml"
+  CONSOLE_OPT="-Daspectran.logging.console=true"
   echo "Using JAVA_HOME: $JAVA_HOME"
   if [ ! -z "$JVM_MS_OPT" ]; then
     echo "Using JVM_MS: $JVM_MS_OPT"
@@ -165,8 +165,6 @@ if [ "$DEBUG_MODE" = true ]; then
   if [ ! -z "$JVM_SS_OPT" ]; then
     echo "Using JVM_SS: $JVM_SS_OPT"
   fi
-else
-  LOGGING_CONFIG="$BASE_DIR/config/logging/logback.xml"
 fi
 
 # Timeout in seconds for stop operations
@@ -188,7 +186,7 @@ start_daemon() {
     -Djava.net.preferIPv4Stack=true \
     -Djava.io.tmpdir="$TMP_DIR" \
     -Daspectran.basePath="$BASE_DIR" \
-    -Dlogback.configurationFile="$LOGGING_CONFIG" \
+    $CONSOLE_OPT \
     $ASPECTRAN_OPTS \
     $DAEMON_MAIN \
     "$ASPECTRAN_CONFIG" \
@@ -212,7 +210,6 @@ stop_daemon() {
 version() {
   "$JAVA_BIN" \
     -classpath "$CLASSPATH" \
-    -Dlogback.configurationFile="$LOGGING_CONFIG" \
     com.aspectran.core.AboutMe
 }
 

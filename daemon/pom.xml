@@ -55,6 +55,12 @@
         <!-- Additional testing dependencies -->
         <dependency>
             <groupId>${project.groupId}</groupId>
+            <artifactId>aspectran-logging</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
             <artifactId>aspectran-embed</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

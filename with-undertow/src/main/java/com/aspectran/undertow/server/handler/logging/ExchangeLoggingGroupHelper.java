@@ -39,6 +39,16 @@ public class ExchangeLoggingGroupHelper {
     }
 
     /**
+     * Returns the logging group name attached to the exchange.
+     * @param exchange the HTTP server exchange
+     * @return the attached logging group name, or {@code null} if not set
+     */
+    @Nullable
+    static String get(@NonNull HttpServerExchange exchange) {
+        return exchange.getAttachment(KEY);
+    }
+
+    /**
      * Sets the logging group on the current thread and attaches the group name to the exchange.
      * @param exchange the HTTP server exchange
      * @param groupName the logging group name to set, or {@code null} to clear it

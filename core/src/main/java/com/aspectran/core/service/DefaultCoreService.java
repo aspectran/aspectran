@@ -17,6 +17,7 @@ package com.aspectran.core.service;
 
 import com.aspectran.core.component.Component;
 import com.aspectran.core.context.ActivityContext;
+import com.aspectran.core.context.builder.AbstractActivityContextBuilder;
 import com.aspectran.core.context.builder.ActivityContextBuilder;
 import com.aspectran.core.context.builder.ActivityContextBuilderException;
 import com.aspectran.core.context.builder.HybridActivityContextBuilder;
@@ -24,7 +25,10 @@ import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.ContextAutoReloadConfig;
 import com.aspectran.core.context.config.ContextConfig;
 import com.aspectran.core.context.config.ContextProfilesConfig;
+import com.aspectran.core.context.config.LoggingConfig;
 import com.aspectran.core.context.config.SystemConfig;
+import com.aspectran.core.context.env.EnvironmentProfiles;
+import com.aspectran.core.context.logging.LoggingConfiguratorSupport;
 import com.aspectran.core.scheduler.service.SchedulerService;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.FileLocker;
@@ -111,6 +115,14 @@ public class DefaultCoreService extends AbstractCoreService {
                 }
             }
 
+            LoggingConfig loggingConfig = aspectranConfig.getLoggingConfig();
+            if (loggingConfig != null) {
+                if (StringUtils.hasText(loggingConfig.getCharset()) &&
+                        System.getProperty(AspectranConfig.LOG_CHARSET_PROPERTY) == null) {
+                    System.setProperty(AspectranConfig.LOG_CHARSET_PROPERTY, loggingConfig.getCharset());
+                }
+            }
+
             ContextConfig contextConfig = aspectranConfig.getContextConfig();
             if (isRootService()) {
                 if (!StringUtils.hasText(getBasePath()) && contextConfig != null &&
@@ -171,6 +183,8 @@ public class DefaultCoreService extends AbstractCoreService {
                 setBasePath(activityContextBuilder.getBasePath());
             }
 
+            applyLoggingConfiguration(aspectranConfig, activityContextBuilder);
+
             if (isRootService() && contextConfig != null && contextConfig.isSingleton()) {
                 if (activityContextBuilder.hasOwnBasePath()) {
                     acquireSingletonLock();
@@ -181,6 +195,17 @@ public class DefaultCoreService extends AbstractCoreService {
         } catch (Exception e) {
             throw new CoreServiceException("Unable to prepare the service", e);
         }
+    }
+
+    private void applyLoggingConfiguration(
+            @NonNull AspectranConfig aspectranConfig,
+            @NonNull ActivityContextBuilder activityContextBuilder) {
+        EnvironmentProfiles profiles = null;
+        if (activityContextBuilder instanceof AbstractActivityContextBuilder abstractBuilder) {
+            profiles = abstractBuilder.createEnvironmentProfiles(getContextName());
+        }
+        LoggingConfiguratorSupport.configure(
+                aspectranConfig, isRootService(), profiles, getServiceClassLoader());
     }
 
     /**

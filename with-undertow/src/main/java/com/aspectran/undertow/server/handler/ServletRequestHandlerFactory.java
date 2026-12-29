@@ -16,6 +16,7 @@
 package com.aspectran.undertow.server.handler;
 
 import com.aspectran.core.service.CoreService;
+import com.aspectran.undertow.server.handler.logging.ContextBasedLoggingGroupHandler;
 import com.aspectran.undertow.server.handler.logging.LoggingGroupAssistHandlerWrapper;
 import com.aspectran.undertow.server.handler.resource.TowResourceHandler;
 import com.aspectran.undertow.server.handler.resource.TowResourceManager;
@@ -51,6 +52,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -68,6 +70,8 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
     private TowServletContext[] towServletContexts;
 
     private ServletContainer servletContainer;
+
+    private Map<String, String> contextLoggingGroups;
 
     /**
      * Sets the servlet contexts (web applications) to be deployed.
@@ -151,7 +155,11 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
             }
         }
 
-        return wrapHandler(pathHandler);
+        HttpHandler rootHandler = pathHandler;
+        if (contextLoggingGroups != null && !contextLoggingGroups.isEmpty()) {
+            rootHandler = new ContextBasedLoggingGroupHandler(pathHandler, contextLoggingGroups);
+        }
+        return wrapHandler(rootHandler);
     }
 
     @Override
@@ -197,7 +205,8 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
                 ClassLoader webServiceClassLoader = new WebServiceClassLoader(getActivityContext().getClassLoader());
                 towServletContext.setClassLoader(webServiceClassLoader);
 
-                if (hasLoggingGroupHandlerWrapper()) {
+                if (hasLoggingGroupHandlerWrapper() || !towServletContext.isRootContext() ||
+                        StringUtils.hasText(towServletContext.getLoggingGroup())) {
                     towServletContext.addOuterHandlerChainWrapper(new LoggingGroupAssistHandlerWrapper());
                 }
 
@@ -205,11 +214,17 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
                 manager.deploy();
                 managers[i] = manager;
             }
+            Map<String, String> loggingGroups = new LinkedHashMap<>();
             for (int i = 0; i < towServletContexts.length; i++) {
                 TowServletContext towServletContext = towServletContexts[i];
                 DeploymentManager manager = managers[i];
                 ServletContext servletContext = manager.getDeployment().getServletContext();
                 DefaultServletWebService rootWebService = createRootWebService(servletContext);
+                String loggingGroup = resolveContextLoggingGroup(towServletContext, rootWebService);
+                if (StringUtils.hasText(loggingGroup)) {
+                    String cp = towServletContext.getContextPath();
+                    loggingGroups.put(cp != null ? cp : "", loggingGroup);
+                }
                 TowSessionManager towSessionManager = towServletContext.getTowSessionManager();
                 if (towSessionManager != null) {
                     towSessionManager.start(); // for lazy stop
@@ -218,7 +233,24 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
                     rootWebService.setSessionAdaptable(false);
                 }
             }
+            this.contextLoggingGroups = (loggingGroups.isEmpty() ? null : loggingGroups);
         }
+    }
+
+    @Nullable
+    private String resolveContextLoggingGroup(@NonNull TowServletContext towServletContext,
+                                              @Nullable DefaultServletWebService rootWebService) {
+        if (StringUtils.hasText(towServletContext.getLoggingGroup())) {
+            return towServletContext.getLoggingGroup();
+        }
+        if (rootWebService != null && StringUtils.hasText(rootWebService.getContextName())) {
+            return rootWebService.getContextName();
+        }
+        String cp = towServletContext.getContextPath();
+        if (StringUtils.hasText(cp) && !"/".equals(cp)) {
+            return (cp.startsWith("/") ? cp.substring(1) : cp);
+        }
+        return null;
     }
 
     @Override

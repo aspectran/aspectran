@@ -114,7 +114,6 @@ set PR_JVMOPTIONS=%PR_JVMOPTIONS%;-Djava.awt.headless=true
 set PR_JVMOPTIONS=%PR_JVMOPTIONS%;-Djava.net.preferIPv4Stack=true
 set PR_JVMOPTIONS=%PR_JVMOPTIONS%;-Djava.io.tmpdir=%BASE_DIR%\temp
 set PR_JVMOPTIONS=%PR_JVMOPTIONS%;-Daspectran.basePath=%BASE_DIR%
-set PR_JVMOPTIONS=%PR_JVMOPTIONS%;-Dlogback.configurationFile=%BASE_DIR%\config\logging\logback.xml
 
 echo Creating Service...
 "%PR_INSTALL%" //IS//%SERVICE_NAME%^

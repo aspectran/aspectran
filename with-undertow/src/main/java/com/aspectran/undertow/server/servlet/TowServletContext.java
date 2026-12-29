@@ -55,6 +55,8 @@ public class TowServletContext extends DeploymentInfo implements ActivityContext
 
     private TowSessionManager sessionManager;
 
+    private String loggingGroup;
+
     /**
      * Instantiates a new Tow servlet context.
      */
@@ -109,6 +111,22 @@ public class TowServletContext extends DeploymentInfo implements ActivityContext
     public boolean isRootContext() {
         String cp = getContextPath();
         return (cp == null || cp.isEmpty() || "/".equals(cp));
+    }
+
+    /**
+     * Returns the explicit logging group name configured for this servlet context.
+     * @return the logging group name, or {@code null} if not explicitly set
+     */
+    public String getLoggingGroup() {
+        return loggingGroup;
+    }
+
+    /**
+     * Sets the logging group name for this servlet context.
+     * @param loggingGroup the logging group name
+     */
+    public void setLoggingGroup(String loggingGroup) {
+        this.loggingGroup = loggingGroup;
     }
 
     /**

@@ -191,7 +191,6 @@ DAEMON_ERR="$LOGS_DIR/daemon-stderr.log"
 DAEMON_MAIN="com.aspectran.daemon.JsvcDaemon"
 CLASSPATH="$BASE_DIR/lib/*"
 ASPECTRAN_CONFIG="$BASE_DIR/config/aspectran-config.apon"
-LOGGING_CONFIG="$BASE_DIR/config/logging/logback.xml"
 
 start_daemon() {
   [ -d "$LOGS_DIR" ] || mkdir -p "$LOGS_DIR"
@@ -215,7 +214,6 @@ start_daemon() {
     -Djava.awt.headless=true \
     -Djava.net.preferIPv4Stack=true \
     -Daspectran.basePath="$BASE_DIR" \
-    -Dlogback.configurationFile="$LOGGING_CONFIG" \
     $ASPECTRAN_OPTS \
     $DAEMON_MAIN \
     "$ASPECTRAN_CONFIG"
@@ -247,7 +245,6 @@ daemon_version() {
 aspectran_version() {
   "$JAVA_BIN" \
     -classpath "$CLASSPATH" \
-    -Dlogback.configurationFile="$LOGGING_CONFIG" \
     -Daspectran.basePath="$BASE_DIR" \
     com.aspectran.core.AboutMe
   return $?

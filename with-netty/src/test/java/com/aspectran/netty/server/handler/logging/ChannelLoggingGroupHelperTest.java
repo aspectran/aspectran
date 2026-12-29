@@ -19,7 +19,6 @@ import com.aspectran.utils.logging.LoggingGroupHelper;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.MDC;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -39,21 +38,21 @@ class ChannelLoggingGroupHelperTest {
         EmbeddedChannel channel = new EmbeddedChannel();
 
         assertNull(ChannelLoggingGroupHelper.get(channel));
-        assertNull(MDC.get(LoggingGroupHelper.LOGGING_GROUP));
+        assertNull(LoggingGroupHelper.get());
 
         ChannelLoggingGroupHelper.setTo(channel, "test-group");
         assertEquals("test-group", ChannelLoggingGroupHelper.get(channel));
-        assertEquals("test-group", MDC.get(LoggingGroupHelper.LOGGING_GROUP));
+        assertEquals("test-group", LoggingGroupHelper.get());
 
         LoggingGroupHelper.clear();
-        assertNull(MDC.get(LoggingGroupHelper.LOGGING_GROUP));
+        assertNull(LoggingGroupHelper.get());
 
         ChannelLoggingGroupHelper.setFrom(channel);
-        assertEquals("test-group", MDC.get(LoggingGroupHelper.LOGGING_GROUP));
+        assertEquals("test-group", LoggingGroupHelper.get());
 
         ChannelLoggingGroupHelper.setTo(channel, null);
         assertNull(ChannelLoggingGroupHelper.get(channel));
-        assertNull(MDC.get(LoggingGroupHelper.LOGGING_GROUP));
+        assertNull(LoggingGroupHelper.get());
     }
 
 }

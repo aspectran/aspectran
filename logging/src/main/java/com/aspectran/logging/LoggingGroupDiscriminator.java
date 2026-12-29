@@ -21,20 +21,22 @@ import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.service.CoreService;
 import com.aspectran.core.service.CoreServiceHolder;
 import com.aspectran.utils.StringUtils;
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
 
 /**
- * A logback discriminator that separates logging events based on a value in the MDC
+ * A logback discriminator that separates logging events based on the active logging group
  * or the name of the current {@link com.aspectran.core.context.ActivityContext}.
  * <p>This is useful for separating logs per tenant in a multi-tenant application
  * or for different application contexts.</p>
  * <p>The discriminating value is determined as follows:
  * <ol>
- *   <li>Check for a value in the MDC using the configured 'key'.</li>
- *   <li>If not found, use the name of the current {@code ActivityContext}.</li>
+ *   <li>Check the thread-local logging group managed by {@link LoggingGroupHelper}.</li>
+ *   <li>If not found, fall back to the SLF4J MDC using the configured 'key'.</li>
+ *   <li>If still not found, use the name of the current {@code ActivityContext}.</li>
  *   <li>If still not found, use the configured 'defaultValue'.</li>
  * </ol>
  * </p>
@@ -43,11 +45,11 @@ import java.util.Map;
  *   <appender name="SIFT" class="ch.qos.logback.classic.sift.SiftingAppender">
  *     <discriminator class="com.aspectran.logging.LoggingGroupDiscriminator">
  *       <key>LOGGING_GROUP</key>
- *       <defaultValue>app</defaultValue>
+ *       <defaultValue>root</defaultValue>
  *     </discriminator>
  *     <sift>
  *       <appender name="FILE-${LOGGING_GROUP}" class="ch.qos.logback.core.rolling.RollingFileAppender">
- *         <file>${aspectran.basePath:-app}/logs/${LOGGING_GROUP}.log</file>
+ *         <file>${aspectran.logsDir:-${aspectran.basePath:-app}/logs}/${LOGGING_GROUP}.log</file>
  *         ...
  *       </appender>
  *     </sift>
@@ -57,9 +59,7 @@ import java.util.Map;
  */
 public class LoggingGroupDiscriminator extends AbstractDiscriminator<ILoggingEvent> {
 
-    private static final String DEFAULT_KEY = "LOGGING_GROUP";
-
-    private String key = DEFAULT_KEY;
+    private String key = LoggingGroupHelper.LOGGING_GROUP;
 
     private String defaultValue;
 
@@ -70,7 +70,10 @@ public class LoggingGroupDiscriminator extends AbstractDiscriminator<ILoggingEve
      */
     @Override
     public String getDiscriminatingValue(@NonNull ILoggingEvent event) {
-        String groupName = getGroupName(event);
+        String groupName = LoggingGroupHelper.get();
+        if (groupName == null) {
+            groupName = getMdcGroupName(event);
+        }
         if (groupName == null) {
             CoreService service = CoreServiceHolder.acquire();
             if (service != null) {
@@ -88,13 +91,13 @@ public class LoggingGroupDiscriminator extends AbstractDiscriminator<ILoggingEve
     }
 
     @Nullable
-    private String getGroupName(@NonNull ILoggingEvent event) {
+    private String getMdcGroupName(@NonNull ILoggingEvent event) {
         Map<String, String> mdcMap = event.getMDCPropertyMap();
         return (mdcMap != null ? mdcMap.get(key) : null);
     }
 
     /**
-     * Gets the key that will be used to store the discriminating value in the MDC.
+     * Gets the key that will be used to look up the discriminating value in the MDC fallback.
      * @return the key
      */
     @Override
@@ -103,7 +106,7 @@ public class LoggingGroupDiscriminator extends AbstractDiscriminator<ILoggingEve
     }
 
     /**
-     * Sets the key that will be used to store the discriminating value in the MDC.
+     * Sets the key that will be used to look up the discriminating value in the MDC fallback.
      * @param key the key to set
      */
     public void setKey(String key) {

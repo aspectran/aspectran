@@ -30,6 +30,7 @@ import com.aspectran.core.service.CoreService;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.ShutdownHook;
 import com.aspectran.utils.StringUtils;
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -113,20 +114,6 @@ public class HybridActivityContextBuilder extends AbstractActivityContextBuilder
         try {
             Assert.state(!this.active.get(), "ActivityContext is already configured");
 
-            String[] contextRules = getContextRules();
-            AspectranParameters aspectranParameters = getAspectranParameters();
-
-            if (contextRules != null) {
-                logger.info("Building ActivityContext with context rules [{}]",
-                        StringUtils.joinWithCommas(contextRules));
-            } else if (aspectranParameters != null) {
-                logger.info("Building ActivityContext with specified parameters");
-            } else if (logger.isDebugEnabled()) {
-                logger.debug("No context rules configured");
-            }
-
-            long startTime = System.currentTimeMillis();
-
             String contextName = null;
             if (getMasterService() != null) {
                 contextName = getMasterService().getContextName();
@@ -134,85 +121,102 @@ public class HybridActivityContextBuilder extends AbstractActivityContextBuilder
                 contextName = getContextConfig().getName();
             }
 
-            ClassLoader parentClassLoader = null;
-            if (getMasterService() != null && getMasterService().getParentService() != null) {
-                CoreService parentService = getMasterService().getParentService();
-                if (parentService != null) {
-                    parentClassLoader = parentService.getActivityContext().getClassLoader();
+            try (LoggingGroupHelper.Scope ignored = (StringUtils.hasText(contextName) ?
+                    LoggingGroupHelper.scope(contextName) : null)) {
+                String[] contextRules = getContextRules();
+                AspectranParameters aspectranParameters = getAspectranParameters();
+
+                if (contextRules != null) {
+                    logger.info("Building ActivityContext with context rules [{}]",
+                            StringUtils.joinWithCommas(contextRules));
+                } else if (aspectranParameters != null) {
+                    logger.info("Building ActivityContext with specified parameters");
+                } else if (logger.isDebugEnabled()) {
+                    logger.debug("No context rules configured");
                 }
-            }
 
-            ClassLoader classLoader = createSiblingClassLoader(contextName, parentClassLoader);
+                long startTime = System.currentTimeMillis();
 
-            ApplicationAdapter applicationAdapter = null;
-            if (getMasterService() != null) {
-                applicationAdapter = getMasterService().getApplicationAdapter();
-            }
-            if (applicationAdapter == null) {
-                applicationAdapter = createApplicationAdapter();
-            }
-
-            EnvironmentProfiles environmentProfiles = createEnvironmentProfiles(contextName);
-
-            RuleParsingContext ruleParsingContext = new RuleParsingContext(classLoader, applicationAdapter, environmentProfiles);
-            ruleParsingContext.prepare();
-
-            if (getBasePackages() != null) {
-                BeanRuleRegistry beanRuleRegistry = ruleParsingContext.getBeanRuleRegistry();
-                beanRuleRegistry.scanConfigurableBeans(getBasePackages());
-            }
-
-            List<File> appendedRuleFiles = new ArrayList<>();
-
-            if (contextRules != null || aspectranParameters != null) {
-                try (ActivityContextRuleParser parser = new HybridActivityContextRuleParser(ruleParsingContext)) {
-                    parser.setEncoding(getEncoding());
-                    parser.setUseXmlToApon(isUseAponToLoadXml());
-                    parser.setDebugMode(isDebugMode());
-                    if (isAutoReloadEnabled() && getMasterService() != null) {
-                        parser.setRuleFileAppendedListener(file -> {
-                            if (file != null && !appendedRuleFiles.contains(file)) {
-                                appendedRuleFiles.add(file);
-                            }
-                        });
+                ClassLoader parentClassLoader = null;
+                if (getMasterService() != null && getMasterService().getParentService() != null) {
+                    CoreService parentService = getMasterService().getParentService();
+                    if (parentService != null) {
+                        parentClassLoader = parentService.getActivityContext().getClassLoader();
                     }
-                    if (contextRules != null) {
-                        parser.parse(contextRules);
-                    } else {
-                        parser.parse(aspectranParameters);
-                    }
-                    ruleParsingContext = parser.getRuleParsingContext();
-                    ruleParsingContext.clearCurrentRuleAppender();
                 }
-            } else {
-                RuleAppendHandler ruleAppendHandler = new ShallowRuleAppendHandler(ruleParsingContext);
-                ruleParsingContext.setRuleAppendHandler(ruleAppendHandler);
+
+                ClassLoader classLoader = createSiblingClassLoader(contextName, parentClassLoader);
+
+                ApplicationAdapter applicationAdapter = null;
+                if (getMasterService() != null) {
+                    applicationAdapter = getMasterService().getApplicationAdapter();
+                }
+                if (applicationAdapter == null) {
+                    applicationAdapter = createApplicationAdapter();
+                }
+
+                EnvironmentProfiles environmentProfiles = createEnvironmentProfiles(contextName);
+
+                RuleParsingContext ruleParsingContext = new RuleParsingContext(classLoader, applicationAdapter, environmentProfiles);
+                ruleParsingContext.prepare();
+
+                if (getBasePackages() != null) {
+                    BeanRuleRegistry beanRuleRegistry = ruleParsingContext.getBeanRuleRegistry();
+                    beanRuleRegistry.scanConfigurableBeans(getBasePackages());
+                }
+
+                List<File> appendedRuleFiles = new ArrayList<>();
+
+                if (contextRules != null || aspectranParameters != null) {
+                    try (ActivityContextRuleParser parser = new HybridActivityContextRuleParser(ruleParsingContext)) {
+                        parser.setEncoding(getEncoding());
+                        parser.setUseXmlToApon(isUseAponToLoadXml());
+                        parser.setDebugMode(isDebugMode());
+                        if (isAutoReloadEnabled() && getMasterService() != null) {
+                            parser.setRuleFileAppendedListener(file -> {
+                                if (file != null && !appendedRuleFiles.contains(file)) {
+                                    appendedRuleFiles.add(file);
+                                }
+                            });
+                        }
+                        if (contextRules != null) {
+                            parser.parse(contextRules);
+                        } else {
+                            parser.parse(aspectranParameters);
+                        }
+                        ruleParsingContext = parser.getRuleParsingContext();
+                        ruleParsingContext.clearCurrentRuleAppender();
+                    }
+                } else {
+                    RuleAppendHandler ruleAppendHandler = new ShallowRuleAppendHandler(ruleParsingContext);
+                    ruleParsingContext.setRuleAppendHandler(ruleAppendHandler);
+                }
+
+                activityContext = createActivityContext(ruleParsingContext);
+                ruleParsingContext.release();
+
+                if (getMasterService() == null && activityContext instanceof Component component) {
+                    // If a MasterService is specified, the ActivityContext will be initialized
+                    // by that service, otherwise it must be explicitly initialized here
+                    component.initialize();
+                }
+
+                long elapsedTime = System.currentTimeMillis() - startTime;
+
+                logger.info("ActivityContext build completed in {} ms", elapsedTime);
+
+                if (getMasterService() != null) {
+                    // Timer starts only if it is driven by a service
+                    startContextReloadingTimer(appendedRuleFiles);
+                } else {
+                    // If it is driven by a builder without a service
+                    registerDestroyTask();
+                }
+
+                this.active.set(true);
+
+                return activityContext;
             }
-
-            activityContext = createActivityContext(ruleParsingContext);
-            ruleParsingContext.release();
-
-            if (getMasterService() == null && activityContext instanceof Component component) {
-                // If a MasterService is specified, the ActivityContext will be initialized
-                // by that service, otherwise it must be explicitly initialized here
-                component.initialize();
-            }
-
-            long elapsedTime = System.currentTimeMillis() - startTime;
-
-            logger.info("ActivityContext build completed in {} ms", elapsedTime);
-
-            if (getMasterService() != null) {
-                // Timer starts only if it is driven by a service
-                startContextReloadingTimer(appendedRuleFiles);
-            } else {
-                // If it is driven by a builder without a service
-                registerDestroyTask();
-            }
-
-            this.active.set(true);
-
-            return activityContext;
         } catch (Exception e) {
             throw new ActivityContextBuilderException("Failed to build ActivityContext", e);
         }

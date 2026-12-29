@@ -74,5 +74,11 @@
             <version>${log4j-to-slf4j.version}</version>
             <scope>runtime</scope>
         </dependency>
+        <!-- Testing dependencies -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

@@ -13,6 +13,13 @@ system: {
         jboss.threads.eqe.statistics.active-count: true
     }
 }
+logging: {
+    console: false
+    level: {
+        com.aspectran: debug
+        org.eclipse.jetty.session.ManagedSession: debug
+    }
+}
 context: {
     name: root
     rules: [
@@ -77,6 +84,7 @@ shell: {
         com.aspectran.shell.command.builtins.TransletCommand
         com.aspectran.shell.command.builtins.AspectCommand
         com.aspectran.shell.command.builtins.JobCommand
+        com.aspectran.shell.command.builtins.LogCommand
         com.aspectran.shell.command.builtins.PBEncryptCommand
         com.aspectran.shell.command.builtins.PBDecryptCommand
         com.aspectran.shell.command.builtins.SysInfoCommand
@@ -119,6 +127,7 @@ daemon: {
         com.aspectran.daemon.command.builtins.InvokeActionCommand
         com.aspectran.daemon.command.builtins.TransletCommand
         com.aspectran.daemon.command.builtins.ComponentCommand
+        com.aspectran.daemon.command.builtins.LogCommand
         com.aspectran.daemon.command.builtins.SysInfoCommand
         com.aspectran.daemon.command.builtins.PollingIntervalCommand
         com.aspectran.daemon.command.builtins.RestartCommand

@@ -36,6 +36,7 @@ import com.aspectran.core.context.builder.reload.ContextReloadingTimer;
 import com.aspectran.core.context.config.ContextAutoReloadConfig;
 import com.aspectran.core.context.config.ContextConfig;
 import com.aspectran.core.context.config.ContextProfilesConfig;
+import com.aspectran.core.context.config.LoggingConfig;
 import com.aspectran.core.context.env.ActivityEnvironment;
 import com.aspectran.core.context.env.ActivityEnvironmentBuilder;
 import com.aspectran.core.context.env.EnvironmentProfiles;
@@ -65,8 +66,10 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Set;
 
@@ -83,6 +86,9 @@ import static com.aspectran.core.context.config.AspectranConfig.WORK_PATH_PROPER
 import static com.aspectran.core.context.env.EnvironmentProfiles.ACTIVE_PROFILES_PROPERTY;
 import static com.aspectran.core.context.env.EnvironmentProfiles.BASE_PROFILES_PROPERTY;
 import static com.aspectran.core.context.env.EnvironmentProfiles.DEFAULT_PROFILES_PROPERTY;
+import static com.aspectran.utils.PathUtils.REGULAR_FILE_SEPARATOR;
+import static com.aspectran.utils.PathUtils.WINDOWS_FILE_SEPARATOR;
+import static com.aspectran.utils.ResourceUtils.FILE_URL_PREFIX;
 import static com.aspectran.utils.ResourceUtils.URL_PROTOCOL_JAR;
 
 /**
@@ -417,7 +423,7 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
      * @return an initialized {@code EnvironmentProfiles} instance containing the specified
      *         base, default, and active profiles
      */
-    protected EnvironmentProfiles createEnvironmentProfiles(String contextName) {
+    public EnvironmentProfiles createEnvironmentProfiles(String contextName) {
         EnvironmentProfiles environmentProfiles = new EnvironmentProfiles(contextName);
         if (getBaseProfiles() != null) {
             if (environmentProfiles.hasBaseProfiles()) {
@@ -795,11 +801,16 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
             logger.warn("Could not verify commands directory: {}", cmdDir);
         }
 
+        LoggingConfig loggingConfig = (masterService != null && masterService.getAspectranConfig() != null ?
+                masterService.getAspectranConfig().getLoggingConfig() : null);
+
         // Determines the path of the logs directory
         File logsDir = null;
         String logsPath = SystemUtils.getProperty(LOGS_DIR_PROPERTY);
         if (StringUtils.hasText(logsPath)) {
             logsDir = new File(logsPath);
+        } else if (loggingConfig != null && StringUtils.hasText(loggingConfig.getLogsDir())) {
+            logsDir = resolveLoggingPath(loggingConfig.getLogsDir());
         }
         if (logsDir == null) {
             logsDir = new File(getBasePath(), "logs");
@@ -823,25 +834,51 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
         }
 
         // Determines the path of the archived logs directory
-        File archivedLogsDir = null;
+        File archivedLogsDir;
         String archivedLogsPath = SystemUtils.getProperty(ARCHIVED_LOGS_DIR_PROPERTY);
-        if (StringUtils.hasText(archivedLogsPath)) {
+        boolean explicitArchivedLogsPath = StringUtils.hasText(archivedLogsPath);
+        if (explicitArchivedLogsPath) {
             archivedLogsDir = new File(archivedLogsPath);
-            if (hasOwnBasePath() && !archivedLogsDir.isDirectory()) {
-                if (archivedLogsDir.mkdirs()) {
-                    if (logger.isDebugEnabled()) {
-                        logger.debug("Created archived logs directory: {}", archivedLogsDir);
-                    }
-                } else if (!archivedLogsDir.isDirectory()) {
-                    logger.warn("Could not create archived logs directory: {}", archivedLogsDir);
+        } else if (loggingConfig != null && StringUtils.hasText(loggingConfig.getArchivedLogsDir())) {
+            archivedLogsDir = resolveLoggingPath(loggingConfig.getArchivedLogsDir());
+            explicitArchivedLogsPath = true;
+        } else {
+            archivedLogsDir = new File(logsDir, "archived");
+        }
+        if (explicitArchivedLogsPath && hasOwnBasePath() && !archivedLogsDir.isDirectory()) {
+            if (archivedLogsDir.mkdirs()) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Created archived logs directory: {}", archivedLogsDir);
                 }
-            }
-            try {
-                System.setProperty(ARCHIVED_LOGS_DIR_PROPERTY, archivedLogsDir.getCanonicalPath());
-            } catch (Exception e) {
-                logger.warn("Could not verify archived logs directory: {}", archivedLogsDir);
+            } else if (!archivedLogsDir.isDirectory()) {
+                logger.warn("Could not create archived logs directory: {}", archivedLogsDir);
             }
         }
+        try {
+            System.setProperty(ARCHIVED_LOGS_DIR_PROPERTY, archivedLogsDir.getCanonicalPath());
+        } catch (Exception e) {
+            logger.warn("Could not verify archived logs directory: {}", archivedLogsDir);
+        }
+    }
+
+    @NonNull
+    private File resolveLoggingPath(@NonNull String path) {
+        if (path.startsWith(FILE_URL_PREFIX)) {
+            return Path.of(URI.create(path)).toFile();
+        }
+        String base = getBasePath();
+        if (base != null) {
+            Path p = Path.of(path);
+            if (p.isAbsolute() && p.startsWith(base)) {
+                return p.normalize().toFile();
+            }
+            String subPath = path;
+            if (subPath.startsWith(REGULAR_FILE_SEPARATOR) || subPath.startsWith(WINDOWS_FILE_SEPARATOR)) {
+                subPath = subPath.substring(1);
+            }
+            return Path.of(base).resolve(subPath).normalize().toFile();
+        }
+        return new File(path);
     }
 
 }

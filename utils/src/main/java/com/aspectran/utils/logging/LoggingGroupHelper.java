@@ -16,23 +16,27 @@
 package com.aspectran.utils.logging;
 
 import org.jspecify.annotations.NonNull;
-import org.slf4j.MDC;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Utility class for managing a logical "logging group" identifier in the
- * SLF4J Mapped Diagnostic Context (MDC).
+ * Utility class for managing a logical "logging group" identifier for the current thread.
  * <p>
  * A logging group is a string that ties a sequence of log events together
- * (for example, per HTTP request, background job, or user session). Because
- * many logging backends write asynchronously and application servers often
- * reuse threads from pools, removing the key too early may cause late log
- * events to be written without the expected context, or may leave the key
- * associated with a thread that is reused for the next task. To avoid leaks
- * and missing context, set the logging group at the beginning of the unit of
- * work and clear it in a finally block.
+ * (for example, per HTTP request, background job, or user session). Instead of
+ * allocating and copying a full SLF4J MDC map on every switch, this helper stores
+ * the active group identifier in a dedicated {@link ThreadLocal}, achieving
+ * zero-allocation context binding across thread hops.
  * </p>
  *
  * <h2>Usage</h2>
+ * <pre>{@code
+ * try (LoggingGroupHelper.Scope scope = LoggingGroupHelper.scope("request-12345")) {
+ *     // perform work and write logs
+ * }
+ * }</pre>
+ * <p>
+ * Or using explicit {@link #set(String)} and {@link #clear()} calls:
+ * </p>
  * <pre>{@code
  * try {
  *     LoggingGroupHelper.set("request-12345");
@@ -42,36 +46,86 @@ import org.slf4j.MDC;
  * }
  * }</pre>
  *
- * Thread-safety note: MDC stores values per-thread. When using executors or
- * reactive frameworks, you may need to propagate the MDC to child threads
- * explicitly depending on the MDC implementation and runtime environment.
- *
- * @see org.slf4j.MDC
+ * Thread-safety note: values are stored per-thread. When using executors or
+ * asynchronous frameworks, propagate the logging group explicitly to worker
+ * threads and restore or clear it upon completion.
  */
 public abstract class LoggingGroupHelper {
 
     /**
-     * MDC key used to store the logging group name.
+     * Key name traditionally used to identify the logging group (e.g., in MDC fallback or logback sifting).
      */
     public static final String LOGGING_GROUP = "LOGGING_GROUP";
 
+    private static final ThreadLocal<String> groupHolder = new ThreadLocal<>();
+
     /**
-     * Associates the given group name with the current thread's MDC under the
-     * {@link #LOGGING_GROUP} key. If a value was already present for this key,
-     * it will be overwritten.
-     * @param groupName the non-null logical group identifier to associate with
-     *                  subsequent log events on the current thread
+     * Returns the logging group associated with the current thread, or {@code null} if none is set.
+     * @return the active logging group name, or {@code null}
      */
-    public static void set(@NonNull String groupName) {
-        MDC.put(LOGGING_GROUP, groupName);
+    @Nullable
+    public static String get() {
+        return groupHolder.get();
     }
 
     /**
-     * Removes the logging group from the current thread's MDC. It is safe to
+     * Associates the given group name with the current thread. If {@code null} is passed,
+     * the current thread's logging group is cleared.
+     * @param groupName the logical group identifier to associate with subsequent log events
+     *                  on the current thread, or {@code null} to clear it
+     */
+    public static void set(@Nullable String groupName) {
+        if (groupName != null) {
+            groupHolder.set(groupName);
+        } else {
+            groupHolder.remove();
+        }
+    }
+
+    /**
+     * Removes the logging group from the current thread. It is safe to
      * call this method even if no logging group was previously set.
      */
     public static void clear() {
-        MDC.remove(LOGGING_GROUP);
+        groupHolder.remove();
+    }
+
+    /**
+     * Sets the given logging group for the current thread and returns an {@link AutoCloseable}
+     * {@link Scope} that restores the previous logging group when closed.
+     * @param groupName the logical group identifier to apply within the scope,
+     *                  or {@code null} to clear it within the scope
+     * @return a scope handle that restores the previous state on {@link Scope#close()}
+     */
+    @NonNull
+    public static Scope scope(@Nullable String groupName) {
+        String previous = groupHolder.get();
+        set(groupName);
+        return new Scope(previous);
+    }
+
+    /**
+     * An {@link AutoCloseable} scope handle that restores the previous logging group
+     * on the current thread when closed.
+     */
+    public static final class Scope implements AutoCloseable {
+
+        @Nullable
+        private final String previous;
+
+        private Scope(@Nullable String previous) {
+            this.previous = previous;
+        }
+
+        @Override
+        public void close() {
+            if (previous != null) {
+                groupHolder.set(previous);
+            } else {
+                groupHolder.remove();
+            }
+        }
+
     }
 
 }

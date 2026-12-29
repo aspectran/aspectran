@@ -18,7 +18,7 @@ package com.aspectran.logging;
 import com.aspectran.core.context.config.AspectranConfig;
 
 /**
- * Provides default values for logging-related configuration.
+ * Provides default values and property keys for logging-related configuration.
  *
  * <p>Created: 2026-05-02</p>
  */
@@ -30,8 +30,42 @@ public final class LoggingDefaults {
 
     public static final String LOG_CHARSET_PROPERTY = AspectranConfig.LOG_CHARSET_PROPERTY;
 
+    public static final String LOGGING_CONSOLE_PROPERTY = AspectranConfig.LOGGING_CONSOLE_PROPERTY;
+
     public static final String DEFAULT_LOGS_DIR = "logs";
 
     public static final String DEFAULT_ARCHIVED_LOGS_DIR = "archived";
+
+    public static final String DEFAULT_LOG_CHARSET = "UTF-8";
+
+    public static final String DEFAULT_LOGGING_GROUP = "root";
+
+    public static final String DEFAULT_MAX_FILE_SIZE = "10MB";
+
+    public static final int DEFAULT_MAX_HISTORY = 30;
+
+    public static final String DEFAULT_TOTAL_SIZE_CAP = "1GB";
+
+    public static final String DEFAULT_LOG_PATTERN =
+            "%-5level %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %msg - %logger{30}.%M\\(%line\\)%n";
+
+    public static final String DEFAULT_CONSOLE_PATTERN =
+            "%highlight(%-5level) %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %msg - %logger{30}.%M\\(%line\\)%n";
+
+    public static final String DEFAULT_SCHEDULER_LOGGER = "com.aspectran.core.scheduler.activity";
+
+    public static final String DEFAULT_SCHEDULER_PATTERN =
+            "%-5level %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %msg%n";
+
+    public static final String[] DEFAULT_ACCESSLOG_LOGGERS = {
+            "com.aspectran.netty.accesslog",
+            "io.undertow.accesslog",
+            "org.eclipse.jetty.server.RequestLog"
+    };
+
+    public static final String DEFAULT_ACCESSLOG_PATTERN = "%msg%n";
+
+    private LoggingDefaults() {
+    }
 
 }

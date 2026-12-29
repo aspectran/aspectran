@@ -17,6 +17,7 @@ package com.aspectran.core.component.bean.async;
 
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.concurrent.ConcurrencyThrottleSupport;
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import com.aspectran.utils.thread.CustomizableThreadCreator;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -252,6 +253,15 @@ public class SimpleAsyncTaskExecutor extends CustomizableThreadCreator
         }
 
         Runnable taskToUse = (taskDecorator != null ? taskDecorator.decorate(task) : task);
+        String loggingGroup = LoggingGroupHelper.get();
+        if (loggingGroup != null) {
+            Runnable decorated = taskToUse;
+            taskToUse = () -> {
+                try (LoggingGroupHelper.Scope ignored = LoggingGroupHelper.scope(loggingGroup)) {
+                    decorated.run();
+                }
+            };
+        }
         if (isThrottleActive()) {
             concurrencyThrottle.beforeAccess();
             doExecute(new TaskTrackingRunnable(taskToUse));

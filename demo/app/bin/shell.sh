@@ -80,7 +80,7 @@ ASPECTRAN_CONFIG="$BASE_DIR/config/aspectran-config.apon"
 while [ ".$1" != . ]; do
   case "$1" in
   --debug)
-    LOGGING_CONFIG="$BASE_DIR/config/logging/logback-debug.xml"
+    CONSOLE_OPT="-Daspectran.logging.console=true"
     echo "Using JAVA_HOME: $JAVA_HOME"
     if [ ! -z "$JAVA_OPTS" ]; then
       echo "Using JAVA_OPTS: $JAVA_OPTS"
@@ -93,9 +93,6 @@ while [ ".$1" != . ]; do
     ;;
   esac
 done
-if [ -z "$LOGGING_CONFIG" ] || [ ! -f "$LOGGING_CONFIG" ]; then
-  LOGGING_CONFIG="$BASE_DIR/config/logging/logback.xml"
-fi
 
 [ -d "$TMP_DIR" ] || mkdir -p "$TMP_DIR"
 
@@ -110,8 +107,8 @@ fi
   -Djava.io.tmpdir="$TMP_DIR" \
   -Djava.awt.headless=true \
   -Djava.net.preferIPv4Stack=true \
-  -Dlogback.configurationFile="$LOGGING_CONFIG" \
   -Daspectran.basePath="$BASE_DIR" \
+  $CONSOLE_OPT \
   $ASPECTRAN_OPTS \
   com.aspectran.shell.jline.JLineAspectranShell \
   "$ASPECTRAN_CONFIG"

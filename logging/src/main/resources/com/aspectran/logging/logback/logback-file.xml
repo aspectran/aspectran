@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<included>
+
+    <appender name="SIFT" class="ch.qos.logback.classic.sift.SiftingAppender">
+        <discriminator class="com.aspectran.logging.LoggingGroupDiscriminator">
+            <key>LOGGING_GROUP</key>
+            <defaultValue>${LOGGING_DEFAULT_GROUP:-root}</defaultValue>
+        </discriminator>
+        <sift>
+            <appender name="FILE-${LOGGING_GROUP}" class="ch.qos.logback.core.rolling.RollingFileAppender">
+                <file>${aspectran.logsDir:-${aspectran.basePath:-app}/logs}/${LOGGING_GROUP}.log</file>
+                <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                    <fileNamePattern>${aspectran.archivedLogsDir:-${aspectran.logsDir:-${aspectran.basePath:-app}/logs}/archived}/${LOGGING_GROUP}.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+                    <maxFileSize>${LOGGING_FILE_MAX_SIZE:-10MB}</maxFileSize>
+                    <maxHistory>${LOGGING_FILE_MAX_HISTORY:-30}</maxHistory>
+                    <totalSizeCap>${LOGGING_FILE_TOTAL_SIZE_CAP:-1GB}</totalSizeCap>
+                </rollingPolicy>
+                <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+                    <charset>${aspectran.logCharset:-UTF-8}</charset>
+                    <pattern>${LOGGING_PATTERN:-%-5level %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %msg - %logger{30}.%M\(%line\)%n}</pattern>
+                </encoder>
+            </appender>
+        </sift>
+    </appender>
+
+    <root level="${LOGGING_ROOT_LEVEL:-info}">
+        <appender-ref ref="SIFT"/>
+    </root>
+
+    <logger name="com.aspectran" level="${LOGGING_ASPECTRAN_LEVEL:-info}"/>
+    <logger name="org.quartz" level="info"/>
+    <logger name="org.apache.ibatis" level="error"/>
+
+</included>

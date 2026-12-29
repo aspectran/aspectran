@@ -45,13 +45,11 @@ set TMP_DIR=%BASE_DIR%\temp
 set ASPECTRAN_CONFIG=%BASE_DIR%\config\aspectran-config.apon
 
 if "%1" == "debug" (
-    set LOGGING_CONFIG=%BASE_DIR%\config\logging\logback-debug.xml
+    set CONSOLE_OPT=-Daspectran.logging.console=true
     echo Using JAVA_HOME: %JAVA_HOME%
     if not "%JVM_MS_OPT%" == "" echo Using JVM_MS: %JVM_MS_OPT%
     if not "%JVM_MX_OPT%" == "" echo Using JVM_MX: %JVM_MX_OPT%
     if not "%JVM_SS_OPT%" == "" echo Using JVM_SS: %JVM_SS_OPT%
-) else (
-    set LOGGING_CONFIG=%BASE_DIR%\config\logging\logback.xml
 )
 echo Aspectran daemon running... To terminate the process press `CTRL+C`.
 
@@ -65,8 +63,8 @@ echo Aspectran daemon running... To terminate the process press `CTRL+C`.
  -Djava.io.tmpdir="%TMP_DIR%"^
  -Djava.awt.headless=true^
  -Djava.net.preferIPv4Stack=true^
- -Dlogback.configurationFile="%LOGGING_CONFIG%"^
  -Daspectran.basePath="%BASE_DIR%"^
+ %CONSOLE_OPT%^
  %ASPECTRAN_OPTS%^
  com.aspectran.daemon.DefaultDaemon^
  "%ASPECTRAN_CONFIG%"

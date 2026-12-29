@@ -45,11 +45,9 @@ set TMP_DIR=%BASE_DIR%\temp
 set ASPECTRAN_CONFIG=%BASE_DIR%\config\aspectran-config.apon
 
 if "%1" == "debug" (
-    set LOGGING_CONFIG=%BASE_DIR%\config\logging\logback-debug.xml
+    set CONSOLE_OPT=-Daspectran.logging.console=true
     echo Using JAVA_HOME: %JAVA_HOME%
     if not "%JAVA_OPTS%" == "" echo Using JAVA_OPTS: %JAVA_OPTS%
-) else (
-    set LOGGING_CONFIG=%BASE_DIR%\config\logging\logback.xml
 )
 
 "%JAVA_EXE%"^
@@ -62,8 +60,8 @@ if "%1" == "debug" (
  -Djava.io.tmpdir="%TMP_DIR%"^
  -Djava.awt.headless=true^
  -Djava.net.preferIPv4Stack=true^
- -Dlogback.configurationFile="%LOGGING_CONFIG%"^
  -Daspectran.basePath="%BASE_DIR%"^
+ %CONSOLE_OPT%^
  %ASPECTRAN_OPTS%^
  com.aspectran.shell.AspectranShell^
  "%ASPECTRAN_CONFIG%"

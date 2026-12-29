@@ -38,6 +38,7 @@ import java.nio.file.Paths;
  * other sources. The main configuration sections are:
  * <ul>
  *   <li>{@code system}: Configures system-level properties.</li>
+ *   <li>{@code logging}: Configures the logging subsystem and log channels.</li>
  *   <li>{@code context}: The core and mandatory configuration for the ActivityContext.</li>
  *   <li>{@code scheduler}: Configures the built-in job scheduler.</li>
  *   <li>{@code web}: Web-specific settings for running as a web application.</li>
@@ -69,6 +70,9 @@ public class AspectranConfig extends DefaultParameters {
     /** The name of the system property that specifies the log charset. */
     public static final String LOG_CHARSET_PROPERTY = "aspectran.logCharset";
 
+    /** The name of the system property that enables console logging output. */
+    public static final String LOGGING_CONSOLE_PROPERTY = "aspectran.logging.console";
+
     /** The name of the system property that specifies the encryption algorithm. */
     public static final String ENCRYPTION_ALGORITHM_PROPERTY = PBEncryptionUtils.ENCRYPTION_ALGORITHM_PROPERTY;
 
@@ -82,6 +86,7 @@ public class AspectranConfig extends DefaultParameters {
     public static final String DEFAULT_ASPECTRAN_CONFIG_FILE = "aspectran-config.apon";
 
     private static final ParameterKey system;
+    private static final ParameterKey logging;
     private static final ParameterKey context;
     private static final ParameterKey scheduler;
     private static final ParameterKey embed;
@@ -93,6 +98,7 @@ public class AspectranConfig extends DefaultParameters {
 
     static {
         system = new ParameterKey("system", SystemConfig.class);
+        logging = new ParameterKey("logging", LoggingConfig.class);
         context = new ParameterKey("context", ContextConfig.class);
         scheduler = new ParameterKey("scheduler", SchedulerConfig.class);
         embed = new ParameterKey("embed", EmbedConfig.class);
@@ -102,6 +108,7 @@ public class AspectranConfig extends DefaultParameters {
 
         parameterKeys = new ParameterKey[] {
                 system,
+                logging,
                 context,
                 scheduler,
                 embed,
@@ -324,6 +331,38 @@ public class AspectranConfig extends DefaultParameters {
      */
     public WebConfig touchWebConfig() {
         return touchParameters(web);
+    }
+
+    /**
+     * Returns whether the logging configuration section exists.
+     * @return true if the logging configuration section exists, otherwise false
+     */
+    public boolean hasLoggingConfig() {
+        return hasValue(logging);
+    }
+
+    /**
+     * Returns the logging configuration section.
+     * @return the {@code LoggingConfig} instance, or {@code null} if not defined
+     */
+    public LoggingConfig getLoggingConfig() {
+        return getParameters(logging);
+    }
+
+    /**
+     * Sets the logging configuration section.
+     * @param loggingConfig the logging configuration
+     */
+    public void setLoggingConfig(LoggingConfig loggingConfig) {
+        putValue(AspectranConfig.logging, loggingConfig);
+    }
+
+    /**
+     * Returns the existing logging configuration section or creates a new one if it does not exist.
+     * @return a non-null {@code LoggingConfig} instance
+     */
+    public LoggingConfig touchLoggingConfig() {
+        return touchParameters(logging);
     }
 
     /**

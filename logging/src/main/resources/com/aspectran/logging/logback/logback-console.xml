@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<included>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <charset>${aspectran.logCharset:-UTF-8}</charset>
+            <pattern>${LOGGING_CONSOLE_PATTERN:-%highlight(%-5level) %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %msg - %logger{30}.%M\(%line\)%n}</pattern>
+        </encoder>
+    </appender>
+
+    <root level="${LOGGING_ROOT_LEVEL:-info}">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+</included>

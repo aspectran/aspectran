@@ -16,15 +16,14 @@
 package com.aspectran.netty.server.handler.logging;
 
 import com.aspectran.utils.logging.LoggingGroupHelper;
-import org.slf4j.MDC;
 
 /**
- * Test helper bean to inspect the active SLF4J MDC logging group during request execution.
+ * Test helper bean to inspect the active logging group during request execution.
  */
 public class LoggingGroupInspector {
 
     public String getCurrentLoggingGroup() {
-        String group = MDC.get(LoggingGroupHelper.LOGGING_GROUP);
+        String group = LoggingGroupHelper.get();
         return (group != null ? group : "none");
     }
 

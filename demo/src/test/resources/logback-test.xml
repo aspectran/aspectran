@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
 
-    <include file="${aspectran.basePath:-app}/config/logging/included/logback-default.xml"/>
-    <include file="${aspectran.basePath:-app}/config/logging/included/logback-scheduler.xml"/>
-    <include file="${aspectran.basePath:-app}/config/logging/included/logback-accesslog.xml"/>
-    <include file="${aspectran.basePath:-app}/config/logging/included/logback-jetty.xml"/>
-    <include file="${aspectran.basePath:-app}/config/logging/included/logback-console.xml"/>
+    <property name="LOGGING_ASPECTRAN_LEVEL" value="debug"/>
+
+    <include resource="com/aspectran/logging/logback/logback-file.xml"/>
+    <include resource="com/aspectran/logging/logback/logback-scheduler.xml"/>
+    <include resource="com/aspectran/logging/logback/logback-accesslog.xml"/>
+    <include resource="com/aspectran/logging/logback/logback-console.xml"/>
 
     <logger name="com.aspectran.daemon.command.polling.DefaultFileCommander" level="trace"/>
+    <logger name="org.eclipse.jetty.session.ManagedSession" level="debug"/>
 
 </configuration>

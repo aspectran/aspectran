@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<included>
+
+    <!-- Server Access Logging (Netty, Undertow, Jetty) -->
+    <appender name="SIFT-ACCESSLOG" class="ch.qos.logback.classic.sift.SiftingAppender">
+        <discriminator class="com.aspectran.logging.LoggingGroupDiscriminator">
+            <key>LOGGING_GROUP</key>
+            <defaultValue>${LOGGING_DEFAULT_GROUP:-root}</defaultValue>
+        </discriminator>
+        <sift>
+            <appender name="FILE-ACCESSLOG-${LOGGING_GROUP}" class="ch.qos.logback.core.rolling.RollingFileAppender">
+                <file>${aspectran.logsDir:-${aspectran.basePath:-app}/logs}/${LOGGING_GROUP}-access.log</file>
+                <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                    <fileNamePattern>${aspectran.archivedLogsDir:-${aspectran.logsDir:-${aspectran.basePath:-app}/logs}/archived}/${LOGGING_GROUP}-access.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+                    <maxFileSize>${LOGGING_ACCESSLOG_MAX_SIZE:-${LOGGING_FILE_MAX_SIZE:-10MB}}</maxFileSize>
+                    <maxHistory>${LOGGING_ACCESSLOG_MAX_HISTORY:-${LOGGING_FILE_MAX_HISTORY:-30}}</maxHistory>
+                    <totalSizeCap>${LOGGING_ACCESSLOG_TOTAL_SIZE_CAP:-${LOGGING_FILE_TOTAL_SIZE_CAP:-1GB}}</totalSizeCap>
+                </rollingPolicy>
+                <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+                    <charset>${aspectran.logCharset:-UTF-8}</charset>
+                    <pattern>${LOGGING_ACCESSLOG_PATTERN:-%msg%n}</pattern>
+                </encoder>
+            </appender>
+        </sift>
+    </appender>
+
+    <!-- Netty Access Logging -->
+    <logger name="com.aspectran.netty.accesslog" level="${LOGGING_ACCESSLOG_LEVEL:-info}" additivity="${LOGGING_ACCESSLOG_ADDITIVITY:-false}">
+        <appender-ref ref="SIFT-ACCESSLOG"/>
+    </logger>
+
+    <!-- Undertow Access Logging -->
+    <logger name="io.undertow.accesslog" level="${LOGGING_ACCESSLOG_LEVEL:-info}" additivity="${LOGGING_ACCESSLOG_ADDITIVITY:-false}">
+        <appender-ref ref="SIFT-ACCESSLOG"/>
+    </logger>
+
+    <!-- Jetty Access Logging -->
+    <logger name="org.eclipse.jetty.server.RequestLog" level="${LOGGING_ACCESSLOG_LEVEL:-info}" additivity="${LOGGING_ACCESSLOG_ADDITIVITY:-false}">
+        <appender-ref ref="SIFT-ACCESSLOG"/>
+    </logger>
+
+</included>
