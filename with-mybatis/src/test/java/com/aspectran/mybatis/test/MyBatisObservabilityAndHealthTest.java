@@ -15,6 +15,10 @@
  */
 package com.aspectran.mybatis.test;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.aspectran.core.activity.ActivityPerformException;
 import com.aspectran.mybatis.metrics.MyBatisHealthCheck;
 import com.aspectran.mybatis.metrics.MyBatisHealthStatus;
@@ -30,6 +34,7 @@ import org.apache.ibatis.mapping.SqlCommandType;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 
@@ -133,6 +138,65 @@ class MyBatisObservabilityAndHealthTest {
 
         Map<String, MyBatisHealthStatus> afterClose = MyBatisHealthCheck.checkAll(tester.getActivityContext());
         assertFalse(afterClose.get("observability").isHealthy());
+    }
+
+    @Test
+    void testDebugStatementLoggingWithoutMonitorScope(@NonNull ActivityTester tester) throws ActivityPerformException {
+        Logger interceptorLogger = (Logger) LoggerFactory.getLogger(MyBatisQueryMonitorInterceptor.class);
+        Level previousLevel = interceptorLogger.getLevel();
+        ListAppender<ILoggingEvent> listAppender = new ListAppender<>();
+        listAppender.start();
+        interceptorLogger.addAppender(listAppender);
+        interceptorLogger.setLevel(Level.DEBUG);
+        try {
+            assertFalse(MyBatisQueryMonitor.isActive());
+            tester.perform(activity -> {
+                TestDao obsDao = activity.getBean("obsDao");
+                obsDao.getMemberList();
+                return null;
+            });
+            assertTrue(listAppender.list.stream().anyMatch(event ->
+                    event.getLevel() == Level.DEBUG &&
+                    event.getFormattedMessage().matches("Executed SELECT \\[.+\\.getMemberList] in \\d+ ms")));
+
+            listAppender.list.clear();
+            SqlSessionFactory factory = tester.getActivityContext().getBeanRegistry().getBean("obsSqlSessionFactory");
+            MyBatisQueryMonitorInterceptor interceptor = factory.getConfiguration().getInterceptors().stream()
+                    .filter(MyBatisQueryMonitorInterceptor.class::isInstance)
+                    .map(MyBatisQueryMonitorInterceptor.class::cast)
+                    .findFirst()
+                    .orElseThrow();
+            long previousThreshold = interceptor.getSlowQueryThresholdMillis();
+            interceptor.setSlowQueryThresholdMillis(0L);
+            try {
+                // Verify threshold=0 does not enable slow-query warning; threshold=1 triggers WARN only when >=1 ms.
+                interceptor.setSlowQueryThresholdMillis(1L);
+                tester.perform(activity -> {
+                    TestDao obsDao = activity.getBean("obsDao");
+                    for (int i = 0; i < 20; i++) {
+                        obsDao.getMemberList();
+                    }
+                    return null;
+                });
+                assertEquals(20, listAppender.list.size());
+                for (ILoggingEvent event : listAppender.list) {
+                    if (event.getLevel() == Level.WARN) {
+                        assertTrue(event.getFormattedMessage().matches(
+                                "Executed SELECT \\[.+\\.getMemberList] in \\d+ ms \\(slow query >= 1 ms\\): .+"));
+                    } else {
+                        assertEquals(Level.DEBUG, event.getLevel());
+                        assertTrue(event.getFormattedMessage().matches(
+                                "Executed SELECT \\[.+\\.getMemberList] in 0 ms"));
+                    }
+                }
+            } finally {
+                interceptor.setSlowQueryThresholdMillis(previousThreshold);
+            }
+        } finally {
+            interceptorLogger.detachAppender(listAppender);
+            interceptorLogger.setLevel(previousLevel);
+            listAppender.stop();
+        }
     }
 
 }

@@ -35,10 +35,11 @@ import java.util.concurrent.TimeUnit;
 /**
  * MyBatis {@link Interceptor} that forwards SQL execution metadata, command types,
  * and execution times to {@link MyBatisQueryMonitor} when a scope is active on the
- * current thread, and optionally logs slow queries exceeding a configured threshold.
+ * current thread, logs concise statement execution summaries at {@code DEBUG} level
+ * when enabled, and optionally logs slow queries exceeding a configured threshold.
  *
- * <p>Has minimal overhead when no {@link MyBatisQueryMonitor} scope is active and
- * {@link #getSlowQueryThresholdMillis()} is non-positive.</p>
+ * <p>Has minimal overhead when no {@link MyBatisQueryMonitor} scope is active,
+ * debug logging is disabled, and {@link #getSlowQueryThresholdMillis()} is non-positive.</p>
  */
 @Intercepts({
         @Signature(type = Executor.class, method = "update",
@@ -90,7 +91,8 @@ public class MyBatisQueryMonitorInterceptor implements Interceptor {
     @Override
     public Object intercept(Invocation invocation) throws Throwable {
         boolean monitorActive = MyBatisQueryMonitor.isActive();
-        if (!monitorActive && slowQueryThresholdMillis <= 0) {
+        boolean debugEnabled = logger.isDebugEnabled();
+        if (!monitorActive && slowQueryThresholdMillis <= 0 && !debugEnabled) {
             return invocation.proceed();
         }
         long startNanos = System.nanoTime();
@@ -98,21 +100,24 @@ public class MyBatisQueryMonitorInterceptor implements Interceptor {
             return invocation.proceed();
         } finally {
             long elapsedNanos = System.nanoTime() - startNanos;
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(elapsedNanos);
             Object[] args = invocation.getArgs();
             MappedStatement ms = (args != null && args.length > 0 && args[0] instanceof MappedStatement ?
                     (MappedStatement) args[0] : null);
             String statementId = (ms != null ? ms.getId() : null);
             SqlCommandType commandType = (ms != null ? ms.getSqlCommandType() : SqlCommandType.UNKNOWN);
-            String sql = resolveSql(ms, args);
+            boolean slowQuery = (slowQueryThresholdMillis > 0 &&
+                    elapsedMs >= slowQueryThresholdMillis &&
+                    logger.isWarnEnabled());
+            String sql = (monitorActive || slowQuery) ? resolveSql(ms, args) : null;
             if (monitorActive) {
                 MyBatisQueryMonitor.record(commandType, statementId, sql, elapsedNanos);
             }
-            if (slowQueryThresholdMillis > 0 && logger.isWarnEnabled()) {
-                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(elapsedNanos);
-                if (elapsedMs >= slowQueryThresholdMillis) {
-                    logger.warn("Slow MyBatis query detected ({} ms >= {} ms) [{}]: {}",
-                            elapsedMs, slowQueryThresholdMillis, statementId, sql);
-                }
+            if (slowQuery) {
+                logger.warn("Executed {} [{}] in {} ms (slow query >= {} ms): {}",
+                        commandType, statementId, elapsedMs, slowQueryThresholdMillis, sql);
+            } else if (debugEnabled) {
+                logger.debug("Executed {} [{}] in {} ms", commandType, statementId, elapsedMs);
             }
         }
     }
