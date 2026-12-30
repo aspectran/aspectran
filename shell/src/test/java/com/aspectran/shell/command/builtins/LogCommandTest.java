@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,6 +72,18 @@ class LogCommandTest {
         execute(command, console, "log reset " + TEST_LOGGER);
         assertNull(logbackLogger.getLevel());
         console.takeOutput();
+
+        execute(command, console, "log -l SampleTarget");
+        assertFalse(console.takeOutput().contains(TEST_LOGGER));
+
+        execute(command, console, "log -la SampleTarget");
+        assertTrue(console.takeOutput().contains(TEST_LOGGER));
+
+        execute(command, console, "log --list-all SampleTarget");
+        assertTrue(console.takeOutput().contains(TEST_LOGGER));
+
+        execute(command, console, "log list-all SampleTarget");
+        assertTrue(console.takeOutput().contains(TEST_LOGGER));
 
         execute(command, console, "log group set jpetstore " + TEST_LOGGER + " trace");
         assertTrue(console.takeOutput().contains("[group=jpetstore]"));

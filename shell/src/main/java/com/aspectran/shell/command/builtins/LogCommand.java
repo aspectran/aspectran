@@ -62,9 +62,12 @@ public class LogCommand extends AbstractCommand {
                 .valueName("pattern")
                 .desc("Lists configured loggers or filters them by substring")
                 .build());
-        addOption(Option.builder("a")
-                .longName("all")
-                .desc("Includes inherited loggers without an explicit level when listing")
+        addOption(Option.builder("la")
+                .longName("list-all")
+                .hasValue()
+                .optionalValue()
+                .valueName("pattern")
+                .desc("Lists all loggers, including inherited ones without an explicit level, or filters them by substring")
                 .build());
         addOption(Option.builder("g")
                 .longName("get")
@@ -79,7 +82,7 @@ public class LogCommand extends AbstractCommand {
 
         Arguments arguments = touchArguments();
         arguments.put("<subcommand> [args...]",
-                "Subcommands: status | list [pattern] | get <logger> | set <logger> <level> | " +
+                "Subcommands: status | list [pattern] | list-all [pattern] | get <logger> | set <logger> <level> | " +
                         "reset <logger> | group list | group set <group> <logger> <level> | group reset [group]");
         arguments.setRequired(false);
     }
@@ -102,8 +105,11 @@ public class LogCommand extends AbstractCommand {
             return;
         }
         if (options.hasOption("list")) {
-            boolean configuredOnly = !options.hasOption("all");
-            printLoggers(manager, console, options.getValue("list"), configuredOnly);
+            printLoggers(manager, console, options.getValue("list"), true);
+            return;
+        }
+        if (options.hasOption("list-all")) {
+            printLoggers(manager, console, options.getValue("list-all"), false);
             return;
         }
         if (options.hasOption("get")) {
@@ -122,8 +128,11 @@ public class LogCommand extends AbstractCommand {
             case "status" -> printStatus(manager, console);
             case "list" -> {
                 String pattern = (args.size() > 1 ? args.get(1) : null);
-                boolean configuredOnly = !options.hasOption("all");
-                printLoggers(manager, console, pattern, configuredOnly);
+                printLoggers(manager, console, pattern, true);
+            }
+            case "list-all" -> {
+                String pattern = (args.size() > 1 ? args.get(1) : null);
+                printLoggers(manager, console, pattern, false);
             }
             case "get" -> {
                 if (args.size() < 2) {
