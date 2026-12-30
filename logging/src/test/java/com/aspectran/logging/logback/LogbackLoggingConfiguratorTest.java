@@ -250,15 +250,17 @@ class LogbackLoggingConfiguratorTest {
 
         TestableCoreService coreService = new TestableCoreService();
         coreService.prepare(aspectranConfig);
-        earlyLogger.debug("e2e-after-core-service-configure");
+        try {
+            earlyLogger.debug("e2e-after-core-service-configure");
 
-        File logFile = new File(baseDir, "e2e-logs/root.log");
-        assertTrue(logFile.isFile(), "root.log should be created in resolved e2e-logs dir");
-        String content = Files.readString(logFile.toPath(), StandardCharsets.UTF_8);
-        assertTrue(content.contains("e2e-before-core-service-configure"));
-        assertTrue(content.contains("e2e-after-core-service-configure"));
-
-        coreService.cleanup();
+            File logFile = new File(baseDir, "e2e-logs/root.log");
+            assertTrue(logFile.isFile(), "root.log should be created in resolved e2e-logs dir");
+            String content = Files.readString(logFile.toPath(), StandardCharsets.UTF_8);
+            assertTrue(content.contains("e2e-before-core-service-configure"));
+            assertTrue(content.contains("e2e-after-core-service-configure"));
+        } finally {
+            coreService.cleanup();
+        }
     }
 
     @Test
@@ -605,6 +607,17 @@ class LogbackLoggingConfiguratorTest {
 
         void cleanup() {
             getActivityContextBuilder().clear();
+            if (LoggerFactory.getILoggerFactory() instanceof LoggerContext loggerContext) {
+                synchronized (loggerContext.getConfigurationLock()) {
+                    for (Logger logger : loggerContext.getLoggerList()) {
+                        logger.detachAndStopAllAppenders();
+                    }
+                    LoggingGroupTurboFilter filter = LogbackAppenderFactory.getGroupTurboFilter(loggerContext, false);
+                    if (filter != null) {
+                        filter.clearAll();
+                    }
+                }
+            }
         }
 
     }

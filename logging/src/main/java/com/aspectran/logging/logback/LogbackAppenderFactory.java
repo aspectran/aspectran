@@ -22,6 +22,7 @@ import ch.qos.logback.classic.encoder.PatternLayoutEncoder;
 import ch.qos.logback.classic.sift.SiftingAppender;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.turbo.TurboFilter;
+import ch.qos.logback.core.Appender;
 import ch.qos.logback.core.ConsoleAppender;
 import ch.qos.logback.core.rolling.RollingFileAppender;
 import ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy;
@@ -362,7 +363,11 @@ public final class LogbackAppenderFactory {
         for (String loggerName : targetLoggers) {
             if (StringUtils.hasText(loggerName)) {
                 Logger targetLogger = loggerContext.getLogger(loggerName);
-                targetLogger.detachAppender(appenderName);
+                Appender<ILoggingEvent> existing = targetLogger.getAppender(appenderName);
+                if (existing != null) {
+                    targetLogger.detachAppender(existing);
+                    existing.stop();
+                }
                 targetLogger.setLevel(level);
                 targetLogger.setAdditive(additive);
                 targetLogger.addAppender(appender);
