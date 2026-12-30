@@ -119,6 +119,7 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
         synchronized (loggerContext.getConfigurationLock()) {
             LogbackAppenderFactory.applyLoggerLevels(loggerContext, loggingConfig, false);
             LogbackAppenderFactory.applyGroupLevels(loggerContext, loggingConfig, false);
+            LogbackAppenderFactory.captureInitialLevels(loggerContext, false);
         }
     }
 
@@ -164,6 +165,7 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
                         externalConfigLocation, classLoader);
                 LogbackAppenderFactory.applyLoggerLevels(loggerContext, loggingConfig);
                 LogbackAppenderFactory.applyGroupLevels(loggerContext, loggingConfig, true);
+                LogbackAppenderFactory.captureInitialLevels(loggerContext, true);
             } else if (drained != null || Boolean.TRUE.equals(loggerContext.getObject(PROGRAMMATIC_CONFIGURED_KEY))) {
                 rootLogger.detachAndStopAllAppenders();
                 LogbackAppenderFactory.configure(loggerContext, loggingConfig);
@@ -173,6 +175,7 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
                 loggerContext.putObject(ENGINE_MODE_KEY, "EXTERNAL_XML");
                 LogbackAppenderFactory.applyLoggerLevels(loggerContext, loggingConfig);
                 LogbackAppenderFactory.applyGroupLevels(loggerContext, loggingConfig, true);
+                LogbackAppenderFactory.captureInitialLevels(loggerContext, true);
             }
 
             if (drained != null) {

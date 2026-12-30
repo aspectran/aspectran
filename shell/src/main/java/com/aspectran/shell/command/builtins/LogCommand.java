@@ -250,6 +250,8 @@ public class LogCommand extends AbstractCommand {
             return;
         }
         console.writeLine("Logger: %s", info.name());
+        console.writeLine("  Initial Level   : %s",
+                info.initialLevel() != null ? info.initialLevel() : "(inherited)");
         console.writeLine("  Configured Level: %s",
                 info.configuredLevel() != null ? info.configuredLevel() : "(inherited)");
         console.writeLine("  Effective Level : %s", info.effectiveLevel());
@@ -281,7 +283,7 @@ public class LogCommand extends AbstractCommand {
             @NonNull LoggingContextManager manager,
             @NonNull ShellConsole console,
             @NonNull String loggerName) {
-        boolean updated = manager.setLoggerLevel(loggerName, null);
+        boolean updated = manager.resetLoggerLevel(loggerName);
         if (updated) {
             LoggerInfo info = manager.getLogger(loggerName);
             String effective = (info != null ? info.effectiveLevel() : "INHERITED");

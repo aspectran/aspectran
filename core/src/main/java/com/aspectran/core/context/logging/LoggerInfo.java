@@ -28,6 +28,7 @@ import java.util.List;
  * @param effectiveLevel the effective level applied at runtime
  * @param additive whether log events propagate to parent loggers
  * @param appenderNames names of appenders directly attached to this logger
+ * @param initialLevel the initial configured level captured at startup, or {@code null} if none
  *
  * <p>Created: 2026-12-29</p>
  */
@@ -36,10 +37,28 @@ public record LoggerInfo(
         @Nullable String configuredLevel,
         @NonNull String effectiveLevel,
         boolean additive,
-        @NonNull List<String> appenderNames) {
+        @NonNull List<String> appenderNames,
+        @Nullable String initialLevel) {
 
     public LoggerInfo {
         appenderNames = List.copyOf(appenderNames);
+    }
+
+    /**
+     * Creates a {@link LoggerInfo} without an initial level snapshot.
+     * @param name the logger name
+     * @param configuredLevel the explicitly configured level, or {@code null} if inherited
+     * @param effectiveLevel the effective level applied at runtime
+     * @param additive whether log events propagate to parent loggers
+     * @param appenderNames names of appenders directly attached to this logger
+     */
+    public LoggerInfo(
+            @NonNull String name,
+            @Nullable String configuredLevel,
+            @NonNull String effectiveLevel,
+            boolean additive,
+            @NonNull List<String> appenderNames) {
+        this(name, configuredLevel, effectiveLevel, additive, appenderNames, null);
     }
 
 }

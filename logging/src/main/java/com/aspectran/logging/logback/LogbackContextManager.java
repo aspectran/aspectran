@@ -116,11 +116,13 @@ public class LogbackContextManager implements LoggingContextManager {
             @NonNull LoggerContext loggerContext,
             @Nullable String filter,
             boolean configuredOnly) {
+        Map<String, String> initialLevels = ensureInitialLevels(loggerContext);
         String normalizedFilter = (StringUtils.hasText(filter) ? filter.trim().toLowerCase(Locale.ENGLISH) : null);
         List<LoggerInfo> result = new ArrayList<>();
         for (Logger logger : loggerContext.getLoggerList()) {
             List<String> appenders = collectAppenderNames(logger);
-            boolean configured = (logger.getLevel() != null || !appenders.isEmpty());
+            String initialLevel = initialLevels.get(logger.getName());
+            boolean configured = (logger.getLevel() != null || initialLevel != null || !appenders.isEmpty());
             if (configuredOnly && !configured) {
                 continue;
             }
@@ -128,7 +130,7 @@ public class LogbackContextManager implements LoggingContextManager {
                     !logger.getName().toLowerCase(Locale.ENGLISH).contains(normalizedFilter)) {
                 continue;
             }
-            result.add(toLoggerInfo(logger, appenders));
+            result.add(toLoggerInfo(logger, appenders, initialLevel));
         }
         result.sort(Comparator.comparing((LoggerInfo info) -> !Logger.ROOT_LOGGER_NAME.equals(info.name()))
                 .thenComparing(LoggerInfo::name));
@@ -152,6 +154,7 @@ public class LogbackContextManager implements LoggingContextManager {
         if (!StringUtils.hasText(loggerName)) {
             return null;
         }
+        Map<String, String> initialLevels = ensureInitialLevels(loggerContext);
         String targetName = normalizeLoggerName(loggerName);
         Logger logger = (Logger.ROOT_LOGGER_NAME.equals(targetName) ?
                 loggerContext.getLogger(Logger.ROOT_LOGGER_NAME) :
@@ -159,7 +162,7 @@ public class LogbackContextManager implements LoggingContextManager {
         if (logger == null) {
             return null;
         }
-        return toLoggerInfo(logger, collectAppenderNames(logger));
+        return toLoggerInfo(logger, collectAppenderNames(logger), initialLevels.get(logger.getName()));
     }
 
     @Override
@@ -168,10 +171,10 @@ public class LogbackContextManager implements LoggingContextManager {
     }
 
     /**
-     * Dynamically updates or resets a logger's level in the given {@link LoggerContext}.
+     * Dynamically updates a logger's level in the given {@link LoggerContext}.
      * @param loggerContext the target {@link LoggerContext}
      * @param loggerName the logger name
-     * @param level the target level string, or {@code null}/{@code INHERIT}/{@code RESET} to inherit
+     * @param level the target level string, or {@code null}/{@code INHERIT} to inherit from parent
      * @return {@code true} if updated, {@code false} if no-op
      */
     public boolean setLoggerLevel(
@@ -181,6 +184,7 @@ public class LogbackContextManager implements LoggingContextManager {
         if (!StringUtils.hasText(loggerName)) {
             throw new IllegalArgumentException("Logger name must not be empty");
         }
+        ensureInitialLevels(loggerContext);
         String targetName = normalizeLoggerName(loggerName);
         Logger targetLogger = loggerContext.getLogger(targetName);
         if (LogbackAppenderFactory.isInheritToken(level)) {
@@ -195,6 +199,40 @@ public class LogbackContextManager implements LoggingContextManager {
             throw new IllegalArgumentException("Invalid log level: " + level);
         }
         targetLogger.setLevel(parsed);
+        return true;
+    }
+
+    @Override
+    public boolean resetLoggerLevel(@NonNull String loggerName) {
+        return resetLoggerLevel(getLoggerContext(), loggerName);
+    }
+
+    /**
+     * Resets a logger's level back to its initial configured level captured at startup,
+     * or clears it to inherit from its parent if it had no initial configured level.
+     * @param loggerContext the target {@link LoggerContext}
+     * @param loggerName the logger name (supports {@code "root"} case-insensitively)
+     * @return {@code true} if reset, {@code false} if no-op (e.g., resetting {@code root} with no baseline)
+     */
+    public boolean resetLoggerLevel(@NonNull LoggerContext loggerContext, @NonNull String loggerName) {
+        if (!StringUtils.hasText(loggerName)) {
+            throw new IllegalArgumentException("Logger name must not be empty");
+        }
+        Map<String, String> initialLevels = ensureInitialLevels(loggerContext);
+        String targetName = normalizeLoggerName(loggerName);
+        Logger targetLogger = loggerContext.getLogger(targetName);
+        String initialLevel = initialLevels.get(targetName);
+        if (StringUtils.hasText(initialLevel)) {
+            Level parsed = LogbackAppenderFactory.parseLevel(initialLevel);
+            if (parsed != null) {
+                targetLogger.setLevel(parsed);
+                return true;
+            }
+        }
+        if (Logger.ROOT_LOGGER_NAME.equals(targetName)) {
+            return false;
+        }
+        targetLogger.setLevel(null);
         return true;
     }
 
@@ -302,7 +340,19 @@ public class LogbackContextManager implements LoggingContextManager {
     }
 
     @NonNull
-    private LoggerInfo toLoggerInfo(@NonNull Logger logger, @NonNull List<String> appenderNames) {
+    private Map<String, String> ensureInitialLevels(@NonNull LoggerContext loggerContext) {
+        Map<String, String> initialLevels = LogbackAppenderFactory.getInitialLevels(loggerContext);
+        if (initialLevels == null) {
+            initialLevels = LogbackAppenderFactory.captureInitialLevels(loggerContext, true);
+        }
+        return initialLevels;
+    }
+
+    @NonNull
+    private LoggerInfo toLoggerInfo(
+            @NonNull Logger logger,
+            @NonNull List<String> appenderNames,
+            @Nullable String initialLevel) {
         Level configured = logger.getLevel();
         Level effective = logger.getEffectiveLevel();
         return new LoggerInfo(
@@ -310,7 +360,8 @@ public class LogbackContextManager implements LoggingContextManager {
                 configured != null ? configured.levelStr : null,
                 effective != null ? effective.levelStr : "OFF",
                 logger.isAdditive(),
-                appenderNames);
+                appenderNames,
+                initialLevel);
     }
 
     @NonNull

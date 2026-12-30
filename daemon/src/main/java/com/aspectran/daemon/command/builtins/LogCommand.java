@@ -111,9 +111,10 @@ public class LogCommand extends AbstractCommand {
         return success(formatter.toString());
     }
 
-    private CommandResult handleList(@NonNull LoggingContextManager manager,
-                                   @NonNull ParameterMap parameterMap,
-                                   boolean jsonFormat) {
+    private CommandResult handleList(
+            @NonNull LoggingContextManager manager,
+            @NonNull ParameterMap parameterMap,
+            boolean jsonFormat) {
         String filter = parameterMap.getParameter("filter");
         boolean configuredOnly = !"false".equalsIgnoreCase(parameterMap.getParameter("configuredOnly"));
         if ("true".equalsIgnoreCase(parameterMap.getParameter("all"))) {
@@ -149,6 +150,8 @@ public class LogCommand extends AbstractCommand {
         }
         Formatter formatter = new Formatter();
         formatter.format("Logger: %s%n", info.name());
+        formatter.format("  Initial Level   : %s%n",
+                info.initialLevel() != null ? info.initialLevel() : "(inherited)");
         formatter.format("  Configured Level: %s%n",
                 info.configuredLevel() != null ? info.configuredLevel() : "(inherited)");
         formatter.format("  Effective Level : %s%n", info.effectiveLevel());
@@ -192,7 +195,7 @@ public class LogCommand extends AbstractCommand {
         if (!StringUtils.hasText(loggerName)) {
             return failed(error("loggerName must be specified."));
         }
-        boolean updated = manager.setLoggerLevel(loggerName, null);
+        boolean updated = manager.resetLoggerLevel(loggerName);
         LoggerInfo info = manager.getLogger(loggerName);
         if (jsonFormat) {
             Map<String, Object> map = new LinkedHashMap<>();
@@ -296,6 +299,7 @@ public class LogCommand extends AbstractCommand {
     public static Map<String, Object> loggerInfoMap(@NonNull LoggerInfo info) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", info.name());
+        map.put("initialLevel", info.initialLevel());
         map.put("configuredLevel", info.configuredLevel());
         map.put("effectiveLevel", info.effectiveLevel());
         map.put("additive", info.additive());

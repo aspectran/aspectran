@@ -43,6 +43,8 @@ import org.jspecify.annotations.Nullable;
 import java.io.File;
 import java.nio.charset.Charset;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Programmatically builds standard Logback appenders, rolling policies, and logger
@@ -63,6 +65,10 @@ public final class LogbackAppenderFactory {
 
     /** Name of the dedicated access-log sifting file appender. */
     public static final String ACCESSLOG_APPENDER_NAME = "SIFT-ACCESSLOG";
+
+    /** LoggerContext object key storing initial configured logger levels. */
+    public static final String INITIAL_LEVELS_KEY =
+            LogbackAppenderFactory.class.getName() + ".INITIAL_LEVELS";
 
     private LogbackAppenderFactory() {
     }
@@ -151,6 +157,55 @@ public final class LogbackAppenderFactory {
 
         applyLoggerLevels(loggerContext, loggingConfig, true);
         applyGroupLevels(loggerContext, loggingConfig, true);
+        captureInitialLevels(loggerContext, true);
+    }
+
+    /**
+     * Captures the current explicit logger levels in the given {@link LoggerContext} as the
+     * baseline snapshot used when resetting loggers back to their initial configuration.
+     * @param loggerContext the target {@link LoggerContext}
+     * @param overwriteExisting {@code true} to replace any previous snapshot, {@code false} to only
+     *                          add entries for loggers not yet present in the snapshot
+     * @return the captured initial-level map
+     */
+    @NonNull
+    public static Map<String, String> captureInitialLevels(
+            @NonNull LoggerContext loggerContext,
+            boolean overwriteExisting) {
+        Map<String, String> snapshot = (overwriteExisting ? null : getInitialLevels(loggerContext));
+        if (snapshot == null) {
+            snapshot = new ConcurrentHashMap<>();
+            for (Logger logger : loggerContext.getLoggerList()) {
+                Level level = logger.getLevel();
+                if (level != null) {
+                    snapshot.put(logger.getName(), level.levelStr);
+                }
+            }
+            loggerContext.putObject(INITIAL_LEVELS_KEY, snapshot);
+        } else {
+            for (Logger logger : loggerContext.getLoggerList()) {
+                Level level = logger.getLevel();
+                if (level != null) {
+                    snapshot.putIfAbsent(logger.getName(), level.levelStr);
+                }
+            }
+        }
+        return snapshot;
+    }
+
+    /**
+     * Returns the previously captured initial logger levels for the given {@link LoggerContext}.
+     * @param loggerContext the target {@link LoggerContext}
+     * @return the initial-level map, or {@code null} if not yet captured
+     */
+    @SuppressWarnings("unchecked")
+    @Nullable
+    public static Map<String, String> getInitialLevels(@NonNull LoggerContext loggerContext) {
+        Object obj = loggerContext.getObject(INITIAL_LEVELS_KEY);
+        if (obj instanceof Map<?, ?> map) {
+            return (Map<String, String>)map;
+        }
+        return null;
     }
 
     /**

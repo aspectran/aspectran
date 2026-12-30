@@ -77,17 +77,41 @@ class LogbackContextManagerTest {
         List<LoggerInfo> filtered = manager.getLoggers(context, "runtime.test", true);
         assertEquals(1, filtered.size());
         assertEquals("WARN", filtered.get(0).configuredLevel());
+        assertEquals("WARN", filtered.get(0).initialLevel());
 
         assertTrue(manager.setLoggerLevel(context, "com.aspectran.runtime.test", "debug"));
         LoggerInfo updated = manager.getLogger(context, "com.aspectran.runtime.test");
         assertNotNull(updated);
         assertEquals("DEBUG", updated.effectiveLevel());
+        assertEquals("WARN", updated.initialLevel());
 
+        // Switching an initially configured logger to INHERIT leaves it visible with initialLevel preserved
         assertTrue(manager.setLoggerLevel(context, "com.aspectran.runtime.test", null));
-        LoggerInfo reset = manager.getLogger(context, "com.aspectran.runtime.test");
-        assertNotNull(reset);
-        assertNull(reset.configuredLevel());
-        assertEquals("INFO", reset.effectiveLevel());
+        LoggerInfo inherited = manager.getLogger(context, "com.aspectran.runtime.test");
+        assertNotNull(inherited);
+        assertNull(inherited.configuredLevel());
+        assertEquals("INFO", inherited.effectiveLevel());
+        assertEquals("WARN", inherited.initialLevel());
+        assertEquals(1, manager.getLoggers(context, "runtime.test", true).size());
+
+        // Reset restores the logger back to its initial configured level
+        assertTrue(manager.resetLoggerLevel(context, "com.aspectran.runtime.test"));
+        LoggerInfo restored = manager.getLogger(context, "com.aspectran.runtime.test");
+        assertNotNull(restored);
+        assertEquals("WARN", restored.configuredLevel());
+        assertEquals("WARN", restored.effectiveLevel());
+
+        // ROOT can also be reset back to its initial level
+        assertTrue(manager.setLoggerLevel(context, "root", "debug"));
+        assertEquals(Level.DEBUG, context.getLogger(Logger.ROOT_LOGGER_NAME).getLevel());
+        assertTrue(manager.resetLoggerLevel(context, "root"));
+        assertEquals(Level.INFO, context.getLogger(Logger.ROOT_LOGGER_NAME).getLevel());
+
+        // A logger without an initial level returns to inherited and leaves configuredOnly
+        assertTrue(manager.setLoggerLevel(context, "com.aspectran.runtime.dynamic", "trace"));
+        assertEquals(1, manager.getLoggers(context, "runtime.dynamic", true).size());
+        assertTrue(manager.resetLoggerLevel(context, "com.aspectran.runtime.dynamic"));
+        assertEquals(0, manager.getLoggers(context, "runtime.dynamic", true).size());
 
         assertFalse(manager.setLoggerLevel(context, "root", "reset"));
         assertThrows(IllegalArgumentException.class,
