@@ -80,6 +80,14 @@ public class LoggingFileConfig extends DefaultParameters {
     }
 
     /**
+     * Returns whether the {@code enabled} flag is explicitly set.
+     * @return true if set, false otherwise
+     */
+    public boolean hasEnabled() {
+        return hasValue(enabled);
+    }
+
+    /**
      * Sets whether file logging is enabled.
      * @param enabled true to enable file logging
      * @return this {@code LoggingFileConfig} instance

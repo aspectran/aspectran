@@ -18,6 +18,8 @@ package com.aspectran.core.context.builder;
 import com.aspectran.core.context.ActivityContext;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.ContextConfig;
+import com.aspectran.core.context.env.EnvironmentProfiles;
+import com.aspectran.core.service.DefaultCoreService;
 import com.aspectran.utils.ResourceUtils;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,9 +30,13 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,6 +47,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class HybridActivityContextBuilderTest {
+
+    private static final String[] DIRECTORY_PROPERTIES = {
+            AspectranConfig.BASE_PATH_PROPERTY,
+            AspectranConfig.WORK_PATH_PROPERTY,
+            AspectranConfig.TEMP_PATH_PROPERTY,
+            AspectranConfig.COMMANDS_PATH_PROPERTY,
+            AspectranConfig.LOGS_DIR_PROPERTY,
+            AspectranConfig.ARCHIVED_LOGS_DIR_PROPERTY
+    };
 
     private HybridActivityContextBuilder builder;
 
@@ -80,11 +95,7 @@ class HybridActivityContextBuilderTest {
 
     @Test
     void testContextBasePathValidationAndCanonicalization(@TempDir Path tempDir) throws Exception {
-        String prevBasePath = System.getProperty(AspectranConfig.BASE_PATH_PROPERTY);
-        String prevWorkPath = System.getProperty(AspectranConfig.WORK_PATH_PROPERTY);
-        String prevTempPath = System.getProperty(AspectranConfig.TEMP_PATH_PROPERTY);
-        String prevCmdPath = System.getProperty(AspectranConfig.COMMANDS_PATH_PROPERTY);
-        String prevLogsDir = System.getProperty(AspectranConfig.LOGS_DIR_PROPERTY);
+        Map<String, String> prevProps = snapshotDirectoryProperties();
         try {
             // 1. Relative path in ContextConfig should be validated and canonicalized
             File subDir = tempDir.resolve("sub").toFile();
@@ -107,11 +118,9 @@ class HybridActivityContextBuilderTest {
             assertThrows(IOException.class, () -> invalidBuilder.configure(invalidConfig));
 
             // 3. Blank path in ContextConfig should fall back cleanly to temporary base directory
-            System.clearProperty(AspectranConfig.BASE_PATH_PROPERTY);
-            System.clearProperty(AspectranConfig.WORK_PATH_PROPERTY);
-            System.clearProperty(AspectranConfig.TEMP_PATH_PROPERTY);
-            System.clearProperty(AspectranConfig.COMMANDS_PATH_PROPERTY);
-            System.clearProperty(AspectranConfig.LOGS_DIR_PROPERTY);
+            for (String key : DIRECTORY_PROPERTIES) {
+                System.clearProperty(key);
+            }
 
             ContextConfig blankConfig = new ContextConfig();
             blankConfig.setBasePath("   ");
@@ -119,11 +128,78 @@ class HybridActivityContextBuilderTest {
             blankBuilder.configure(blankConfig);
             assertFalse(blankBuilder.hasOwnBasePath());
         } finally {
-            restoreProperty(AspectranConfig.BASE_PATH_PROPERTY, prevBasePath);
-            restoreProperty(AspectranConfig.WORK_PATH_PROPERTY, prevWorkPath);
-            restoreProperty(AspectranConfig.TEMP_PATH_PROPERTY, prevTempPath);
-            restoreProperty(AspectranConfig.COMMANDS_PATH_PROPERTY, prevCmdPath);
-            restoreProperty(AspectranConfig.LOGS_DIR_PROPERTY, prevLogsDir);
+            restoreDirectoryProperties(prevProps);
+        }
+    }
+
+    @Test
+    void testProfileSettersRejectedInCoreServiceAndConfigureMode() throws Exception {
+        Map<String, String> prevProps = snapshotDirectoryProperties();
+        HybridActivityContextBuilder configuredBuilder = new HybridActivityContextBuilder();
+        HybridActivityContextBuilder nullConfiguredBuilder = new HybridActivityContextBuilder();
+        try {
+            HybridActivityContextBuilder serviceBuilder = new HybridActivityContextBuilder(new DefaultCoreService());
+            assertThrows(IllegalStateException.class, () -> serviceBuilder.setBaseProfiles("demo"));
+            assertThrows(IllegalStateException.class, () -> serviceBuilder.setDefaultProfiles("dev"));
+            assertThrows(IllegalStateException.class, () -> serviceBuilder.setActiveProfiles("prod"));
+
+            ContextConfig contextConfig = new ContextConfig();
+            contextConfig.touchProfilesConfig()
+                    .setBaseProfiles(new String[] { "demo" })
+                    .setDefaultProfiles(new String[] { "dev" });
+            configuredBuilder.configure(contextConfig);
+            assertThrows(IllegalStateException.class, () -> configuredBuilder.setBaseProfiles("other"));
+            assertThrows(IllegalStateException.class, () -> configuredBuilder.setDefaultProfiles("other"));
+            assertThrows(IllegalStateException.class, () -> configuredBuilder.setActiveProfiles("prod"));
+
+            nullConfiguredBuilder.configure(null);
+            assertThrows(IllegalStateException.class, () -> nullConfiguredBuilder.setActiveProfiles("dev"));
+        } finally {
+            configuredBuilder.clear();
+            nullConfiguredBuilder.clear();
+            restoreDirectoryProperties(prevProps);
+        }
+    }
+
+    @Test
+    void testEnvironmentProfilesSingleCreationAndConsumption() throws Exception {
+        Map<String, String> prevProps = snapshotDirectoryProperties();
+        HybridActivityContextBuilder builder = new HybridActivityContextBuilder();
+        try {
+            ContextConfig contextConfig = new ContextConfig();
+            contextConfig.setName("root");
+            contextConfig.touchProfilesConfig()
+                    .setBaseProfiles(new String[] { "demo" })
+                    .setDefaultProfiles(new String[] { "dev" });
+            builder.configure(contextConfig);
+
+            EnvironmentProfiles initial = builder.getOrCreateEnvironmentProfiles();
+            assertSame(initial, builder.getOrCreateEnvironmentProfiles("root"));
+            assertSame(initial, builder.consumeEnvironmentProfiles("root"));
+
+            EnvironmentProfiles rebuilt = builder.consumeEnvironmentProfiles("root");
+            assertNotSame(initial, rebuilt);
+
+            EnvironmentProfiles cachedForRoot = builder.getOrCreateEnvironmentProfiles();
+            EnvironmentProfiles mismatched = builder.consumeEnvironmentProfiles("other");
+            assertNotSame(cachedForRoot, mismatched);
+        } finally {
+            builder.clear();
+            restoreDirectoryProperties(prevProps);
+        }
+    }
+
+    private static Map<String, String> snapshotDirectoryProperties() {
+        Map<String, String> snapshot = new HashMap<>();
+        for (String key : DIRECTORY_PROPERTIES) {
+            snapshot.put(key, System.getProperty(key));
+        }
+        return snapshot;
+    }
+
+    private static void restoreDirectoryProperties(Map<String, String> snapshot) {
+        for (Map.Entry<String, String> entry : snapshot.entrySet()) {
+            restoreProperty(entry.getKey(), entry.getValue());
         }
     }
 

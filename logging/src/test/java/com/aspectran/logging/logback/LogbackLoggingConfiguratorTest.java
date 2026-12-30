@@ -26,6 +26,7 @@ import ch.qos.logback.classic.util.LogbackMDCAdapter;
 import ch.qos.logback.core.read.ListAppender;
 import com.aspectran.core.context.config.AspectranConfig;
 import com.aspectran.core.context.config.LoggingConfig;
+import com.aspectran.core.context.env.EnvironmentProfiles;
 import com.aspectran.core.context.logging.LoggingConfigurator;
 import com.aspectran.core.service.DefaultCoreService;
 import com.aspectran.utils.SystemUtils;
@@ -401,6 +402,182 @@ class LogbackLoggingConfiguratorTest {
         assertTrue(schedLog.contains("included-scheduler-msg"));
         assertTrue(accLog.contains("included-access-msg"));
         assertTrue(accLog.contains("included-jetty-access-msg"));
+    }
+
+    @Test
+    void testProgrammaticLoggingConfigWithProfiles(@TempDir Path tempDir) throws Exception {
+        File baseDir = tempDir.toFile();
+        File logsDir = new File(baseDir, "logs");
+        System.setProperty(AspectranConfig.BASE_PATH_PROPERTY, baseDir.getAbsolutePath());
+        System.setProperty(AspectranConfig.LOGS_DIR_PROPERTY, logsDir.getAbsolutePath());
+
+        AspectranConfig aspectranConfig = new AspectranConfig("""
+                logging: {
+                    console: false
+                    level: {
+                        root: info
+                        com.aspectran.sample: info
+                    }
+                    profiles: {
+                        "(demo, !prod)": {
+                            console: true
+                            level: {
+                                com.aspectran.sample: debug
+                            }
+                        }
+                        prod: {
+                            console: false
+                            level: {
+                                com.aspectran.sample: warn
+                            }
+                        }
+                    }
+                }
+                """);
+
+        // 1. Demo + Dev (default)
+        LoggerContext devContext = createLoggerContext();
+        AspectranLogbackConfigurator bootDev = new AspectranLogbackConfigurator();
+        bootDev.setContext(devContext);
+        bootDev.configure(devContext);
+
+        EnvironmentProfiles devProfiles = new EnvironmentProfiles(null);
+        devProfiles.setBaseProfiles("demo");
+        devProfiles.setDefaultProfiles("dev");
+
+        new LogbackLoggingConfigurator().configure(devContext, aspectranConfig, devProfiles, null);
+        Logger devRoot = devContext.getLogger(Logger.ROOT_LOGGER_NAME);
+        assertNotNull(devRoot.getAppender(LogbackAppenderFactory.CONSOLE_APPENDER_NAME));
+        assertEquals(Level.DEBUG, devContext.getLogger("com.aspectran.sample").getLevel());
+        devContext.stop();
+
+        // 2. Demo + Prod (active)
+        LoggerContext prodContext = createLoggerContext();
+        AspectranLogbackConfigurator bootProd = new AspectranLogbackConfigurator();
+        bootProd.setContext(prodContext);
+        bootProd.configure(prodContext);
+
+        EnvironmentProfiles prodProfiles = new EnvironmentProfiles(null);
+        prodProfiles.setBaseProfiles("demo");
+        prodProfiles.setDefaultProfiles("dev");
+        prodProfiles.setActiveProfiles("prod");
+
+        new LogbackLoggingConfigurator().configure(prodContext, aspectranConfig, prodProfiles, null);
+        Logger prodRoot = prodContext.getLogger(Logger.ROOT_LOGGER_NAME);
+        assertNull(prodRoot.getAppender(LogbackAppenderFactory.CONSOLE_APPENDER_NAME));
+        assertEquals(Level.WARN, prodContext.getLogger("com.aspectran.sample").getLevel());
+        prodContext.stop();
+    }
+
+    @Test
+    void testExternalXmlWithAspectranProfileAndIncludes(@TempDir Path tempDir) throws Exception {
+        File includedXml = tempDir.resolve("included-profile.xml").toFile();
+        String includedContent = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <included>
+                    <aspectranProfile name="dev">
+                        <logger name="com.aspectran.included.dev" level="debug"/>
+                    </aspectranProfile>
+                    <aspectranProfile name="prod">
+                        <logger name="com.aspectran.included.prod" level="error"/>
+                    </aspectranProfile>
+                </included>
+                """;
+        Files.writeString(includedXml.toPath(), includedContent, StandardCharsets.UTF_8);
+
+        File mainXml = tempDir.resolve("profile-logback.xml").toFile();
+        String mainContent = String.format("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <configuration>
+                    <aspectranProfile name="(demo, dev)">
+                        <property name="APP_LEVEL" value="debug"/>
+                        <appender name="DEV_LIST" class="ch.qos.logback.core.read.ListAppender"/>
+                        <root level="info">
+                            <appender-ref ref="DEV_LIST"/>
+                        </root>
+                    </aspectranProfile>
+                    <aspectranProfile name="prod">
+                        <property name="APP_LEVEL" value="warn"/>
+                        <appender name="PROD_LIST" class="ch.qos.logback.core.read.ListAppender"/>
+                        <root level="warn">
+                            <appender-ref ref="PROD_LIST"/>
+                        </root>
+                    </aspectranProfile>
+                    <logger name="com.aspectran.main.target" level="${APP_LEVEL:-info}"/>
+                    <include file="%s"/>
+                </configuration>
+                """, includedXml.getAbsolutePath());
+        Files.writeString(mainXml.toPath(), mainContent, StandardCharsets.UTF_8);
+
+        LoggerContext loggerContext = createLoggerContext();
+        AspectranLogbackConfigurator bootConfigurator = new AspectranLogbackConfigurator();
+        bootConfigurator.setContext(loggerContext);
+        bootConfigurator.configure(loggerContext);
+
+        AspectranConfig aspectranConfig = new AspectranConfig();
+        aspectranConfig.touchLoggingConfig().setConfig(mainXml.toURI().toString());
+
+        EnvironmentProfiles profiles = new EnvironmentProfiles(null);
+        profiles.setBaseProfiles("demo");
+        profiles.setDefaultProfiles("dev");
+
+        new LogbackLoggingConfigurator().configure(loggerContext, aspectranConfig, profiles, null);
+
+        var warnings = loggerContext.getStatusManager().getCopyOfStatusList().stream()
+                .filter(s -> s.getLevel() >= ch.qos.logback.core.status.Status.WARN)
+                .toList();
+        assertTrue(warnings.isEmpty(), "Unexpected Joran status warnings/errors: " + warnings);
+
+        Logger rootLogger = loggerContext.getLogger(Logger.ROOT_LOGGER_NAME);
+        assertNotNull(rootLogger.getAppender("DEV_LIST"));
+        assertNull(rootLogger.getAppender("PROD_LIST"));
+        assertEquals(Level.DEBUG, loggerContext.getLogger("com.aspectran.main.target").getLevel());
+        assertEquals(Level.DEBUG, loggerContext.getLogger("com.aspectran.included.dev").getLevel());
+        assertNull(loggerContext.getLogger("com.aspectran.included.prod").getLevel());
+        assertEquals("demo", loggerContext.getProperty("ASPECTRAN_PROFILES_BASE"));
+        assertEquals("dev", loggerContext.getProperty("ASPECTRAN_PROFILES_DEFAULT"));
+
+        @SuppressWarnings("unchecked")
+        ListAppender<ILoggingEvent> devList = (ListAppender<ILoggingEvent>)rootLogger.getAppender("DEV_LIST");
+        loggerContext.getLogger("com.aspectran.main.target").debug("profile-debug-visible");
+        assertTrue(devList.list.stream().anyMatch(e -> "profile-debug-visible".equals(e.getFormattedMessage())));
+        loggerContext.stop();
+    }
+
+    @Test
+    void testEndToEndWithDefaultCoreServiceAndProfiles(@TempDir Path tempDir) throws Exception {
+        File baseDir = tempDir.toFile();
+        AspectranConfig aspectranConfig = new AspectranConfig("""
+                logging: {
+                    level: {
+                        com.aspectran.e2e.profile: info
+                    }
+                    profiles: {
+                        dev: {
+                            level: {
+                                com.aspectran.e2e.profile: debug
+                            }
+                        }
+                    }
+                }
+                """);
+        aspectranConfig.touchContextConfig()
+                .setBasePath(baseDir.getAbsolutePath())
+                .touchProfilesConfig()
+                .setBaseProfiles(new String[] { "demo" })
+                .setDefaultProfiles(new String[] { "dev" });
+
+        TestableCoreService coreService = new TestableCoreService();
+        coreService.prepare(aspectranConfig);
+        try {
+            LoggerFactory.getLogger("com.aspectran.e2e.profile").debug("e2e-profile-debug-msg");
+            File logFile = new File(baseDir, "logs/root.log");
+            assertTrue(logFile.isFile());
+            String content = Files.readString(logFile.toPath(), StandardCharsets.UTF_8);
+            assertTrue(content.contains("e2e-profile-debug-msg"));
+        } finally {
+            coreService.cleanup();
+        }
     }
 
     private static int countOccurrences(String text, String token) {

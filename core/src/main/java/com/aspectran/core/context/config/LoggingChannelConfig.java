@@ -90,6 +90,14 @@ public class LoggingChannelConfig extends DefaultParameters {
     }
 
     /**
+     * Returns whether the {@code enabled} flag is explicitly set.
+     * @return true if set, false otherwise
+     */
+    public boolean hasEnabled() {
+        return hasValue(enabled);
+    }
+
+    /**
      * Sets whether this channel is enabled.
      * @param enabled true to enable this channel
      * @return this {@code LoggingChannelConfig} instance
@@ -221,6 +229,14 @@ public class LoggingChannelConfig extends DefaultParameters {
      */
     public boolean isAdditivity() {
         return getBoolean(additivity, false);
+    }
+
+    /**
+     * Returns whether the {@code additivity} flag is explicitly set.
+     * @return true if set, false otherwise
+     */
+    public boolean hasAdditivity() {
+        return hasValue(additivity);
     }
 
     /**

@@ -63,9 +63,7 @@ public class LoggingGroupTurboFilter extends TurboFilter {
      * @param loggerName the logger or package name (or {@code "root"})
      * @param level the override level, or {@code null} to remove the override
      */
-    public void setGroupLoggerLevel(@NonNull String groupName,
-                                    @NonNull String loggerName,
-                                    @Nullable Level level) {
+    public void setGroupLoggerLevel(@NonNull String groupName, @NonNull String loggerName, @Nullable Level level) {
         if (!StringUtils.hasText(groupName) || !StringUtils.hasText(loggerName)) {
             return;
         }

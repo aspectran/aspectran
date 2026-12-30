@@ -17,7 +17,6 @@ package com.aspectran.logging.logback;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
-import ch.qos.logback.classic.joran.JoranConfigurator;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.Appender;
 import ch.qos.logback.core.joran.spi.JoranException;
@@ -74,10 +73,11 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
     }
 
     @Override
-    public void configure(@NonNull AspectranConfig aspectranConfig,
-                          boolean rootService,
-                          @Nullable EnvironmentProfiles profiles,
-                          @Nullable ClassLoader classLoader) {
+    public void configure(
+            @NonNull AspectranConfig aspectranConfig,
+            boolean rootService,
+            @Nullable EnvironmentProfiles profiles,
+            @Nullable ClassLoader classLoader) {
         ILoggerFactory factory = LoggerFactory.getILoggerFactory();
         if (!(factory instanceof LoggerContext loggerContext)) {
             return;
@@ -85,7 +85,7 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
         if (rootService) {
             configure(loggerContext, aspectranConfig, profiles, classLoader);
         } else {
-            mergeChildConfiguration(loggerContext, aspectranConfig);
+            mergeChildConfiguration(loggerContext, aspectranConfig, profiles);
         }
     }
 
@@ -95,9 +95,24 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
      * @param loggerContext the shared {@link LoggerContext}
      * @param aspectranConfig the child service's configuration
      */
-    public void mergeChildConfiguration(@NonNull LoggerContext loggerContext,
-                                        @NonNull AspectranConfig aspectranConfig) {
-        LoggingConfig loggingConfig = aspectranConfig.getLoggingConfig();
+    public void mergeChildConfiguration(
+            @NonNull LoggerContext loggerContext,
+            @NonNull AspectranConfig aspectranConfig) {
+        mergeChildConfiguration(loggerContext, aspectranConfig, null);
+    }
+
+    /**
+     * Merges non-conflicting package levels and group-level overrides from a non-root
+     * (child or derived) service without resetting or altering root appenders.
+     * @param loggerContext the shared {@link LoggerContext}
+     * @param aspectranConfig the child service's configuration
+     * @param profiles the active {@link EnvironmentProfiles}, or {@code null}
+     */
+    public void mergeChildConfiguration(
+            @NonNull LoggerContext loggerContext,
+            @NonNull AspectranConfig aspectranConfig,
+            @Nullable EnvironmentProfiles profiles) {
+        LoggingConfig loggingConfig = resolveLoggingConfig(aspectranConfig, profiles);
         if (loggingConfig == null) {
             return;
         }
@@ -114,10 +129,11 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
      * @param profiles the active {@link EnvironmentProfiles}, or {@code null}
      * @param classLoader the associated class loader, or {@code null}
      */
-    public void configure(@NonNull LoggerContext loggerContext,
-                          @NonNull AspectranConfig aspectranConfig,
-                          @Nullable EnvironmentProfiles profiles,
-                          @Nullable ClassLoader classLoader) {
+    public void configure(
+            @NonNull LoggerContext loggerContext,
+            @NonNull AspectranConfig aspectranConfig,
+            @Nullable EnvironmentProfiles profiles,
+            @Nullable ClassLoader classLoader) {
         LoggingGroupConverter.register();
 
         synchronized (loggerContext.getConfigurationLock()) {
@@ -138,18 +154,19 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
                 bootConsole.stop();
             }
 
-            LoggingConfig loggingConfig = aspectranConfig.getLoggingConfig();
+            LoggingConfig loggingConfig = resolveLoggingConfig(aspectranConfig, profiles);
             String externalConfigLocation = (loggingConfig != null ? loggingConfig.getConfig() : null);
 
             if (StringUtils.hasText(externalConfigLocation)) {
                 loggerContext.putObject(PROGRAMMATIC_CONFIGURED_KEY, Boolean.FALSE);
                 loggerContext.putObject(ENGINE_MODE_KEY, "EXTERNAL_XML");
-                configureExternalXml(loggerContext, aspectranConfig, externalConfigLocation, classLoader);
+                configureExternalXml(loggerContext, aspectranConfig, loggingConfig, profiles,
+                        externalConfigLocation, classLoader);
                 LogbackAppenderFactory.applyLoggerLevels(loggerContext, loggingConfig);
                 LogbackAppenderFactory.applyGroupLevels(loggerContext, loggingConfig, true);
             } else if (drained != null || Boolean.TRUE.equals(loggerContext.getObject(PROGRAMMATIC_CONFIGURED_KEY))) {
                 rootLogger.detachAndStopAllAppenders();
-                LogbackAppenderFactory.configure(loggerContext, aspectranConfig);
+                LogbackAppenderFactory.configure(loggerContext, loggingConfig);
                 loggerContext.putObject(PROGRAMMATIC_CONFIGURED_KEY, Boolean.TRUE);
                 loggerContext.putObject(ENGINE_MODE_KEY, "PROGRAMMATIC");
             } else {
@@ -175,23 +192,34 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
         }
     }
 
-    private void configureExternalXml(@NonNull LoggerContext loggerContext,
-                                      @NonNull AspectranConfig aspectranConfig,
-                                      @NonNull String location,
-                                      @Nullable ClassLoader classLoader) {
+    @Nullable
+    private LoggingConfig resolveLoggingConfig(
+            @NonNull AspectranConfig aspectranConfig,
+            @Nullable EnvironmentProfiles profiles) {
+        LoggingConfig loggingConfig = aspectranConfig.getLoggingConfig();
+        return (loggingConfig != null ? loggingConfig.resolve(profiles) : null);
+    }
+
+    private void configureExternalXml(
+            @NonNull LoggerContext loggerContext,
+            @NonNull AspectranConfig aspectranConfig,
+            @Nullable LoggingConfig loggingConfig,
+            @Nullable EnvironmentProfiles profiles,
+            @NonNull String location,
+            @Nullable ClassLoader classLoader) {
         URL configUrl = resolveConfigUrl(aspectranConfig, location, classLoader);
         if (configUrl == null) {
             loggerContext.getLogger(LogbackLoggingConfigurator.class)
                     .warn("Could not find logging configuration resource: {}", location);
-            LogbackAppenderFactory.configure(loggerContext, aspectranConfig);
+            LogbackAppenderFactory.configure(loggerContext, loggingConfig);
             return;
         }
 
         loggerContext.reset();
         LoggingGroupConverter.register();
-        applyXmlProperties(loggerContext, aspectranConfig.getLoggingConfig());
+        applyXmlProperties(loggerContext, loggingConfig, profiles);
 
-        JoranConfigurator joran = new JoranConfigurator();
+        AspectranJoranConfigurator joran = new AspectranJoranConfigurator(profiles);
         joran.setContext(loggerContext);
         try {
             joran.doConfigure(configUrl);
@@ -201,8 +229,18 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
         }
     }
 
-    private void applyXmlProperties(@NonNull LoggerContext loggerContext,
-                                    @Nullable LoggingConfig loggingConfig) {
+    private void applyXmlProperties(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingConfig loggingConfig,
+            @Nullable EnvironmentProfiles profiles) {
+        if (profiles != null) {
+            putIfText(loggerContext, "ASPECTRAN_PROFILES_BASE",
+                    StringUtils.joinWithCommas(profiles.getBaseProfiles()));
+            putIfText(loggerContext, "ASPECTRAN_PROFILES_DEFAULT",
+                    StringUtils.joinWithCommas(profiles.getDefaultProfiles()));
+            putIfText(loggerContext, "ASPECTRAN_PROFILES_ACTIVE",
+                    StringUtils.joinWithCommas(profiles.getActiveProfiles()));
+        }
         if (loggingConfig == null) {
             return;
         }
@@ -242,18 +280,20 @@ public class LogbackLoggingConfigurator implements LoggingConfigurator {
         }
     }
 
-    private static void putIfText(@NonNull LoggerContext loggerContext,
-                                  @NonNull String key,
-                                  @Nullable String value) {
+    private static void putIfText(
+            @NonNull LoggerContext loggerContext,
+            @NonNull String key,
+            @Nullable String value) {
         if (StringUtils.hasText(value)) {
             loggerContext.putProperty(key, value);
         }
     }
 
     @Nullable
-    private URL resolveConfigUrl(@NonNull AspectranConfig aspectranConfig,
-                                 @NonNull String location,
-                                 @Nullable ClassLoader classLoader) {
+    private URL resolveConfigUrl(
+            @NonNull AspectranConfig aspectranConfig,
+            @NonNull String location,
+            @Nullable ClassLoader classLoader) {
         ClassLoader cl = (classLoader != null ? classLoader : LogbackLoggingConfigurator.class.getClassLoader());
         try {
             if (location.startsWith(ResourceUtils.CLASSPATH_URL_PREFIX)) {

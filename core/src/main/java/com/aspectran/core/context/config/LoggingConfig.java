@@ -15,12 +15,20 @@
  */
 package com.aspectran.core.context.config;
 
+import com.aspectran.core.context.env.EnvironmentProfiles;
+import com.aspectran.utils.Assert;
+import com.aspectran.utils.StringUtils;
+import com.aspectran.utils.apon.AponParseException;
 import com.aspectran.utils.apon.DefaultParameters;
 import com.aspectran.utils.apon.ParameterKey;
 import com.aspectran.utils.apon.Parameters;
 import com.aspectran.utils.apon.ValueType;
 import com.aspectran.utils.apon.VariableParameters;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Configuration for Aspectran's logging subsystem.
@@ -65,6 +73,9 @@ public class LoggingConfig extends DefaultParameters {
     /** Per-logging-group logger level overrides. */
     private static final ParameterKey groups;
 
+    /** Per-profile logging configuration overrides. */
+    private static final ParameterKey profiles;
+
     private static final ParameterKey[] parameterKeys;
 
     static {
@@ -79,6 +90,7 @@ public class LoggingConfig extends DefaultParameters {
         accesslog = new ParameterKey("accesslog", LoggingChannelConfig.class);
         level = new ParameterKey("level", VariableParameters.class);
         groups = new ParameterKey("groups", VariableParameters.class);
+        profiles = new ParameterKey("profiles", VariableParameters.class);
 
         parameterKeys = new ParameterKey[] {
                 config,
@@ -91,7 +103,8 @@ public class LoggingConfig extends DefaultParameters {
                 scheduler,
                 accesslog,
                 level,
-                groups
+                groups,
+                profiles
         };
     }
 
@@ -221,6 +234,9 @@ public class LoggingConfig extends DefaultParameters {
      * @return this {@code LoggingConfig} instance
      */
     public LoggingConfig setConsoleEnabled(boolean enabled) {
+        if (hasValue(console)) {
+            removeValue(console);
+        }
         putValue(console, enabled);
         return this;
     }
@@ -269,6 +285,9 @@ public class LoggingConfig extends DefaultParameters {
         if (consoleConfig == null) {
             consoleConfig = new LoggingConsoleConfig();
         }
+        if (hasValue(console)) {
+            removeValue(console);
+        }
         putValue(console, consoleConfig);
         return consoleConfig;
     }
@@ -279,6 +298,9 @@ public class LoggingConfig extends DefaultParameters {
      * @return this {@code LoggingConfig} instance
      */
     public LoggingConfig setConsoleConfig(LoggingConsoleConfig consoleConfig) {
+        if (hasValue(console)) {
+            removeValue(console);
+        }
         putValue(console, consoleConfig);
         return this;
     }
@@ -383,6 +405,9 @@ public class LoggingConfig extends DefaultParameters {
      */
     public LoggingConfig setLoggerLevel(String loggerName, String level) {
         Parameters levels = touchParameters(LoggingConfig.level);
+        if (levels.hasParameter(loggerName)) {
+            levels.removeParameter(loggerName);
+        }
         levels.putValue(loggerName, level);
         return this;
     }
@@ -430,8 +455,268 @@ public class LoggingConfig extends DefaultParameters {
             groupLevels = new VariableParameters();
             groupMap.putValue(groupName, groupLevels);
         }
+        if (groupLevels.hasParameter(loggerName)) {
+            groupLevels.removeParameter(loggerName);
+        }
         groupLevels.putValue(loggerName, level);
         return this;
+    }
+
+    /**
+     * Returns whether per-profile logging overrides are defined.
+     * @return true if profile overrides exist, false otherwise
+     */
+    public boolean hasProfiles() {
+        return hasValue(profiles);
+    }
+
+    /**
+     * Returns all profile names or expressions declared in the {@code profiles} block.
+     * @return an array of profile expressions, or {@code null} if none are configured
+     */
+    public String @Nullable [] getProfileNames() {
+        Parameters profileMap = getParameters(profiles);
+        return (profileMap != null ? profileMap.getParameterNames() : null);
+    }
+
+    /**
+     * Returns the {@code LoggingConfig} override block for the given profile name or expression.
+     * @param profile the profile name or expression
+     * @return the profile-specific {@code LoggingConfig}, or {@code null} if not found
+     */
+    @Nullable
+    public LoggingConfig getProfileConfig(String profile) {
+        Parameters profileMap = getParameters(profiles);
+        if (profileMap != null && StringUtils.hasText(profile)) {
+            Object val = profileMap.getValue(profile);
+            if (val instanceof LoggingConfig loggingConfig) {
+                return loggingConfig;
+            }
+            if (val instanceof VariableParameters vp) {
+                LoggingConfig loggingConfig = new LoggingConfig();
+                try {
+                    loggingConfig.readFrom(vp);
+                } catch (AponParseException e) {
+                    throw new IllegalStateException(
+                            "Invalid logging configuration for profile [" + profile + "]", e);
+                }
+                return loggingConfig;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns an existing profile-specific {@code LoggingConfig} or creates and attaches a new one.
+     * @param profile the profile name or expression
+     * @return a non-null {@code LoggingConfig} for the given profile
+     */
+    public LoggingConfig touchProfileConfig(@NonNull String profile) {
+        Assert.hasText(profile, "profile must not be blank");
+        Parameters profileMap = touchParameters(profiles);
+        Object existing = profileMap.getValue(profile);
+        if (existing instanceof LoggingConfig loggingConfig) {
+            return loggingConfig;
+        }
+        LoggingConfig loggingConfig = new LoggingConfig();
+        if (existing instanceof VariableParameters vp) {
+            try {
+                loggingConfig.readFrom(vp);
+            } catch (AponParseException e) {
+                throw new IllegalStateException(
+                        "Invalid logging configuration for profile [" + profile + "]", e);
+            }
+        }
+        if (profileMap.hasParameter(profile)) {
+            profileMap.removeParameter(profile);
+        }
+        profileMap.putValue(profile, loggingConfig);
+        return loggingConfig;
+    }
+
+    /**
+     * Resolves an effective {@code LoggingConfig} by sequentially applying any matching
+     * profile blocks from {@code profiles} against the given {@link EnvironmentProfiles}.
+     * <p>If {@code environmentProfiles} is {@code null} or no profile entries match,
+     * this instance is returned as-is.</p>
+     * @param environmentProfiles the active environment profiles, or {@code null}
+     * @return the effective {@code LoggingConfig}
+     */
+    @NonNull
+    public LoggingConfig resolve(@Nullable EnvironmentProfiles environmentProfiles) {
+        if (environmentProfiles == null || !hasProfiles()) {
+            return this;
+        }
+        String[] profileNames = getProfileNames();
+        if (profileNames == null || profileNames.length == 0) {
+            return this;
+        }
+        List<LoggingConfig> matched = null;
+        for (String profileExpr : profileNames) {
+            if (StringUtils.hasText(profileExpr) && environmentProfiles.matchesProfiles(profileExpr)) {
+                LoggingConfig profileConfig = getProfileConfig(profileExpr);
+                if (profileConfig != null) {
+                    if (matched == null) {
+                        matched = new ArrayList<>();
+                    }
+                    matched.add(profileConfig);
+                }
+            }
+        }
+        if (matched == null) {
+            return this;
+        }
+        LoggingConfig resolved = copy();
+        resolved.removeValue(profiles);
+        for (LoggingConfig override : matched) {
+            resolved.mergeFrom(override);
+        }
+        return resolved;
+    }
+
+    /**
+     * Merges explicitly configured values from the given {@code LoggingConfig} into this instance.
+     * @param source the overriding {@code LoggingConfig}, may be {@code null}
+     * @return this {@code LoggingConfig} instance
+     */
+    public LoggingConfig mergeFrom(@Nullable LoggingConfig source) {
+        if (source == null) {
+            return this;
+        }
+        if (StringUtils.hasText(source.getConfig())) {
+            setConfig(source.getConfig());
+        }
+        if (StringUtils.hasText(source.getLogsDir())) {
+            setLogsDir(source.getLogsDir());
+        }
+        if (StringUtils.hasText(source.getArchivedLogsDir())) {
+            setArchivedLogsDir(source.getArchivedLogsDir());
+        }
+        if (StringUtils.hasText(source.getCharset())) {
+            setCharset(source.getCharset());
+        }
+        if (StringUtils.hasText(source.getDefaultGroup())) {
+            setDefaultGroup(source.getDefaultGroup());
+        }
+        mergeConsoleConfig(source);
+        if (source.hasFileConfig()) {
+            mergeFileConfig(source.getFileConfig());
+        }
+        if (source.hasSchedulerConfig()) {
+            mergeChannelConfig(touchSchedulerConfig(), source.getSchedulerConfig());
+        }
+        if (source.hasAccesslogConfig()) {
+            mergeChannelConfig(touchAccesslogConfig(), source.getAccesslogConfig());
+        }
+        String[] loggerNames = source.getLoggerNames();
+        if (loggerNames != null) {
+            for (String loggerName : loggerNames) {
+                if (StringUtils.hasText(loggerName)) {
+                    setLoggerLevel(loggerName, source.getLoggerLevel(loggerName));
+                }
+            }
+        }
+        String[] groupNames = source.getGroupNames();
+        if (groupNames != null) {
+            for (String groupName : groupNames) {
+                Parameters groupLevels = source.getGroupLoggerLevels(groupName);
+                if (groupLevels == null) {
+                    continue;
+                }
+                String[] groupLoggerNames = groupLevels.getParameterNames();
+                if (groupLoggerNames != null) {
+                    for (String loggerName : groupLoggerNames) {
+                        setGroupLoggerLevel(groupName, loggerName, groupLevels.getString(loggerName));
+                    }
+                }
+            }
+        }
+        return this;
+    }
+
+    private void mergeConsoleConfig(@NonNull LoggingConfig source) {
+        if (!source.hasConsoleConfig()) {
+            return;
+        }
+        Object rawConsole = source.getValue(console);
+        if (rawConsole instanceof Boolean enabled) {
+            if (getValue(console) instanceof Parameters) {
+                touchConsoleConfig().setEnabled(enabled);
+            } else {
+                setConsoleEnabled(enabled);
+            }
+            return;
+        }
+        LoggingConsoleConfig srcConsole = source.getConsoleConfig();
+        if (srcConsole != null) {
+            LoggingConsoleConfig dstConsole = touchConsoleConfig();
+            if (srcConsole.hasEnabled()) {
+                dstConsole.setEnabled(srcConsole.isEnabled());
+            }
+            if (StringUtils.hasText(srcConsole.getPattern())) {
+                dstConsole.setPattern(srcConsole.getPattern());
+            }
+            if (StringUtils.hasText(srcConsole.getTarget())) {
+                dstConsole.setTarget(srcConsole.getTarget());
+            }
+        }
+    }
+
+    private void mergeFileConfig(@Nullable LoggingFileConfig srcFile) {
+        if (srcFile == null) {
+            return;
+        }
+        LoggingFileConfig dstFile = touchFileConfig();
+        if (srcFile.hasEnabled()) {
+            dstFile.setEnabled(srcFile.isEnabled());
+        }
+        if (StringUtils.hasText(srcFile.getMaxFileSize())) {
+            dstFile.setMaxFileSize(srcFile.getMaxFileSize());
+        }
+        if (srcFile.hasMaxHistory()) {
+            dstFile.setMaxHistory(srcFile.getMaxHistory());
+        }
+        if (StringUtils.hasText(srcFile.getTotalSizeCap())) {
+            dstFile.setTotalSizeCap(srcFile.getTotalSizeCap());
+        }
+        if (StringUtils.hasText(srcFile.getPattern())) {
+            dstFile.setPattern(srcFile.getPattern());
+        }
+        if (StringUtils.hasText(srcFile.getFileNamePattern())) {
+            dstFile.setFileNamePattern(srcFile.getFileNamePattern());
+        }
+    }
+
+    private void mergeChannelConfig(
+            @NonNull LoggingChannelConfig dst,
+            @Nullable LoggingChannelConfig src) {
+        if (src == null) {
+            return;
+        }
+        if (src.hasEnabled()) {
+            dst.setEnabled(src.isEnabled());
+        }
+        if (StringUtils.hasText(src.getLevel())) {
+            dst.setLevel(src.getLevel());
+        }
+        if (src.getLoggers() != null && src.getLoggers().length > 0) {
+            dst.setLoggers(src.getLoggers());
+        }
+        if (StringUtils.hasText(src.getMaxFileSize())) {
+            dst.setMaxFileSize(src.getMaxFileSize());
+        }
+        if (src.hasMaxHistory()) {
+            dst.setMaxHistory(src.getMaxHistory());
+        }
+        if (StringUtils.hasText(src.getTotalSizeCap())) {
+            dst.setTotalSizeCap(src.getTotalSizeCap());
+        }
+        if (StringUtils.hasText(src.getPattern())) {
+            dst.setPattern(src.getPattern());
+        }
+        if (src.hasAdditivity()) {
+            dst.setAdditivity(src.isAdditivity());
+        }
     }
 
 }

@@ -135,18 +135,6 @@ public interface ActivityContextBuilder {
     void setBasePackages(String... basePackages);
 
     /**
-     * Returns the active profiles for the context.
-     * @return the active profiles
-     */
-    String[] getActiveProfiles();
-
-    /**
-     * Sets the active profiles for the context.
-     * @param activeProfiles the active profiles
-     */
-    void setActiveProfiles(String... activeProfiles);
-
-    /**
      * Returns the default profiles for the context.
      * @return the default profiles
      */
@@ -154,9 +142,27 @@ public interface ActivityContextBuilder {
 
     /**
      * Sets the default profiles for the context.
+     * <p>This method is intended for standalone builder usage only and cannot be called
+     * when managed by a {@code CoreService} or configured via {@link #configure(ContextConfig)}.</p>
      * @param defaultProfiles the default profiles
+     * @throws IllegalStateException if managed by a {@code CoreService} or already configured via {@link #configure(ContextConfig)}
      */
     void setDefaultProfiles(String... defaultProfiles);
+
+    /**
+     * Returns the active profiles for the context.
+     * @return the active profiles
+     */
+    String[] getActiveProfiles();
+
+    /**
+     * Sets the active profiles for the context.
+     * <p>This method is intended for standalone builder usage only and cannot be called
+     * when managed by a {@code CoreService} or configured via {@link #configure(ContextConfig)}.</p>
+     * @param activeProfiles the active profiles
+     * @throws IllegalStateException if managed by a {@code CoreService} or already configured via {@link #configure(ContextConfig)}
+     */
+    void setActiveProfiles(String... activeProfiles);
 
     /**
      * Adds a property item rule.

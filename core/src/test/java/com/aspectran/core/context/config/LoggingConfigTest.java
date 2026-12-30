@@ -16,6 +16,7 @@
 package com.aspectran.core.context.config;
 
 import com.aspectran.core.context.builder.HybridActivityContextBuilder;
+import com.aspectran.core.context.env.EnvironmentProfiles;
 import com.aspectran.core.service.DefaultCoreService;
 import com.aspectran.utils.SystemUtils;
 import com.aspectran.utils.apon.AponParseException;
@@ -206,6 +207,90 @@ class LoggingConfigTest {
                 "Explicitly configured archivedLogsDir should be created");
         assertEquals(expectedArchivedDir.getCanonicalPath(),
                 System.getProperty(AspectranConfig.ARCHIVED_LOGS_DIR_PROPERTY));
+    }
+
+    @Test
+    void testProfileResolutionAndMerge() throws AponParseException {
+        String apon = """
+                logging: {
+                    console: false
+                    file: {
+                        maxFileSize: 10MB
+                        maxHistory: 30
+                    }
+                    level: {
+                        root: info
+                        com.aspectran: info
+                        com.example: debug
+                    }
+                    groups: {
+                        g1: {
+                            com.example.dao: info
+                        }
+                    }
+                    profiles: {
+                        demo: {
+                            level: {
+                                com.aspectran: debug
+                            }
+                        }
+                        "dev, local": {
+                            console: true
+                            groups: {
+                                g1: {
+                                    com.example.dao: debug
+                                }
+                            }
+                        }
+                        prod: {
+                            console: false
+                            file: {
+                                maxHistory: 90
+                            }
+                            level: {
+                                com.aspectran: info
+                                com.example: info
+                            }
+                        }
+                    }
+                }
+                """;
+
+        AspectranConfig config = new AspectranConfig(apon);
+        LoggingConfig base = config.getLoggingConfig();
+        assertNotNull(base);
+        assertTrue(base.hasProfiles());
+        assertArrayEquals(new String[] {"demo", "dev, local", "prod"}, base.getProfileNames());
+
+        // 1. Default profile (dev) + base (demo)
+        EnvironmentProfiles devProfiles = new EnvironmentProfiles(null);
+        devProfiles.setBaseProfiles("demo");
+        devProfiles.setDefaultProfiles("dev");
+        LoggingConfig devResolved = base.resolve(devProfiles);
+        assertFalse(devResolved.hasProfiles());
+        assertTrue(devResolved.isConsoleEnabled());
+        assertEquals("debug", devResolved.getLoggerLevel("com.aspectran"));
+        assertEquals("debug", devResolved.getLoggerLevel("com.example"));
+        assertEquals(30, devResolved.getFileConfig().getMaxHistory());
+        assertEquals("debug", devResolved.getGroupLoggerLevels("g1").getString("com.example.dao"));
+
+        // 2. Active profile (prod) + base (demo)
+        EnvironmentProfiles prodProfiles = new EnvironmentProfiles(null);
+        prodProfiles.setBaseProfiles("demo");
+        prodProfiles.setDefaultProfiles("dev");
+        prodProfiles.setActiveProfiles("prod");
+        LoggingConfig prodResolved = base.resolve(prodProfiles);
+        assertFalse(prodResolved.hasProfiles());
+        assertFalse(prodResolved.isConsoleEnabled());
+        assertEquals("info", prodResolved.getLoggerLevel("com.aspectran"));
+        assertEquals("info", prodResolved.getLoggerLevel("com.example"));
+        assertEquals("10MB", prodResolved.getFileConfig().getMaxFileSize());
+        assertEquals(90, prodResolved.getFileConfig().getMaxHistory());
+        assertEquals("info", prodResolved.getGroupLoggerLevels("g1").getString("com.example.dao"));
+
+        // Base configuration must remain unmodified
+        assertFalse(base.isConsoleEnabled());
+        assertEquals("info", base.getLoggerLevel("com.aspectran"));
     }
 
     private static class TestableCoreService extends DefaultCoreService {

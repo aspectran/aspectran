@@ -202,7 +202,7 @@ public class DefaultCoreService extends AbstractCoreService {
             @NonNull ActivityContextBuilder activityContextBuilder) {
         EnvironmentProfiles profiles = null;
         if (activityContextBuilder instanceof AbstractActivityContextBuilder abstractBuilder) {
-            profiles = abstractBuilder.createEnvironmentProfiles(getContextName());
+            profiles = abstractBuilder.getOrCreateEnvironmentProfiles();
         }
         LoggingConfiguratorSupport.configure(
                 aspectranConfig, isRootService(), profiles, getServiceClassLoader());

@@ -57,6 +57,7 @@ import com.aspectran.core.context.rule.validation.AspectRuleValidator;
 import com.aspectran.core.context.rule.validation.BeanReferenceException;
 import com.aspectran.core.context.rule.validation.BeanReferenceInspector;
 import com.aspectran.core.service.CoreService;
+import com.aspectran.utils.Assert;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.utils.SystemUtils;
 import org.jspecify.annotations.NonNull;
@@ -71,6 +72,7 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Set;
 
 import static com.aspectran.core.context.config.AspectranConfig.ARCHIVED_LOGS_DIR_PROPERTY;
@@ -133,6 +135,12 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
     private String[] defaultProfiles;
 
     private String[] activeProfiles;
+
+    private EnvironmentProfiles environmentProfiles;
+
+    private String environmentProfilesContextName;
+
+    private boolean configured;
 
     private ItemRuleMap propertyItemRuleMap;
 
@@ -270,10 +278,14 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
      * Sets the base profiles to be associated with the context.
      * Base profiles are used to define the foundation or default configurations
      * that influence the initialization and behavior of the context.
+     * <p>This method is intended for standalone builder usage only and cannot be called
+     * when managed by a {@code CoreService} or configured via {@link #configure(ContextConfig)}.</p>
      * @param baseProfiles the array of base profile names to set; each profile represents
-     *                     a specific configuration or behavior customization for the context
+     *      a specific configuration or behavior customization for the context
+     * @throws IllegalStateException if managed by a {@code CoreService} or already configured via {@link #configure(ContextConfig)}
      */
     public void setBaseProfiles(String... baseProfiles) {
+        assertStandaloneProfileConfigAllowed();
         this.baseProfiles = baseProfiles;
     }
 
@@ -284,6 +296,7 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
 
     @Override
     public void setDefaultProfiles(String... defaultProfiles) {
+        assertStandaloneProfileConfigAllowed();
         this.defaultProfiles = defaultProfiles;
     }
 
@@ -294,7 +307,13 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
 
     @Override
     public void setActiveProfiles(String... activeProfiles) {
+        assertStandaloneProfileConfigAllowed();
         this.activeProfiles = activeProfiles;
+    }
+
+    private void assertStandaloneProfileConfigAllowed() {
+        Assert.state(masterService == null && !configured,
+                "Profiles cannot be set directly when managed by a CoreService or configured via ContextConfig");
     }
 
     @Override
@@ -324,6 +343,9 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
         }
 
         this.contextConfig = contextConfig;
+        this.environmentProfiles = null;
+        this.environmentProfilesContextName = null;
+        this.configured = true;
         if (contextConfig != null) {
             this.contextRules = contextConfig.getContextRules();
 
@@ -362,9 +384,102 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
     }
 
     private void configure(@NonNull ContextProfilesConfig profilesConfig) {
-        setBaseProfiles(profilesConfig.getBaseProfiles());
-        setDefaultProfiles(profilesConfig.getDefaultProfiles());
-        setActiveProfiles(profilesConfig.getActiveProfiles());
+        this.baseProfiles = profilesConfig.getBaseProfiles();
+        this.defaultProfiles = profilesConfig.getDefaultProfiles();
+        this.activeProfiles = profilesConfig.getActiveProfiles();
+    }
+
+    /**
+     * Resolves the context name from the associated {@link CoreService} or {@link ContextConfig}.
+     * @return the resolved context name, or {@code null} if unspecified
+     */
+    @Nullable
+    protected String resolveContextName() {
+        if (masterService != null) {
+            return masterService.getContextName();
+        } else if (contextConfig != null) {
+            return contextConfig.getName();
+        }
+        return null;
+    }
+
+    /**
+     * Returns the cached {@code EnvironmentProfiles} instance for the resolved context name,
+     * creating and initializing it on first access.
+     * @return the {@code EnvironmentProfiles} instance
+     */
+    public EnvironmentProfiles getOrCreateEnvironmentProfiles() {
+        return getOrCreateEnvironmentProfiles(resolveContextName());
+    }
+
+    /**
+     * Returns the cached {@code EnvironmentProfiles} instance for the given context name,
+     * creating and initializing it on first access or when the context name changes.
+     * @param contextName the name of the context for which the environment profiles are resolved
+     * @return the {@code EnvironmentProfiles} instance
+     */
+    public EnvironmentProfiles getOrCreateEnvironmentProfiles(@Nullable String contextName) {
+        if (this.environmentProfiles == null ||
+                !Objects.equals(this.environmentProfilesContextName, contextName)) {
+            this.environmentProfiles = createEnvironmentProfiles(contextName);
+            this.environmentProfilesContextName = contextName;
+        }
+        return this.environmentProfiles;
+    }
+
+    /**
+     * Returns the pending {@code EnvironmentProfiles} instance (or creates a new one if absent
+     * or if the resolved context name changed) and clears the cached reference so subsequent
+     * rebuilds create a fresh instance.
+     * @param contextName the name of the context for which the environment profiles are resolved
+     * @return the {@code EnvironmentProfiles} instance for building the context
+     */
+    protected EnvironmentProfiles consumeEnvironmentProfiles(@Nullable String contextName) {
+        EnvironmentProfiles cached = this.environmentProfiles;
+        String cachedContextName = this.environmentProfilesContextName;
+        this.environmentProfiles = null;
+        this.environmentProfilesContextName = null;
+        if (cached != null && Objects.equals(cachedContextName, contextName)) {
+            return cached;
+        }
+        return createEnvironmentProfiles(contextName);
+    }
+
+    /**
+     * Creates and initializes an {@code EnvironmentProfiles} instance for the given context name.
+     * The method allows setting base, default, and active profiles if they are provided. Logs profile
+     * information based on their state.
+     * @param contextName the name of the context for which the environment profiles are created
+     * @return an initialized {@code EnvironmentProfiles} instance containing the specified
+     *         base, default, and active profiles
+     */
+    public EnvironmentProfiles createEnvironmentProfiles(String contextName) {
+        EnvironmentProfiles environmentProfiles = new EnvironmentProfiles(contextName);
+        if (getBaseProfiles() != null) {
+            if (environmentProfiles.hasBaseProfiles()) {
+                logger.info("Ignored base profiles [{}]", StringUtils.joinWithCommas(getBaseProfiles()));
+            } else {
+                environmentProfiles.setBaseProfiles(getBaseProfiles());
+            }
+        }
+        if (getDefaultProfiles() != null) {
+            environmentProfiles.setDefaultProfiles(getDefaultProfiles());
+        }
+        if (getActiveProfiles() != null) {
+            environmentProfiles.setActiveProfiles(getActiveProfiles());
+        }
+        // just for logging
+        String[] activeProfiles = environmentProfiles.getActiveProfiles();
+        if (activeProfiles.length == 0) {
+            String[] defaultProfiles = environmentProfiles.getDefaultProfiles();
+            if (defaultProfiles.length > 0) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("No active profile set, falling back to default profiles: {}",
+                            StringUtils.joinWithCommas(defaultProfiles));
+                }
+            }
+        }
+        return environmentProfiles;
     }
 
     @Override
@@ -416,43 +531,6 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
     }
 
     /**
-     * Creates and initializes an {@code EnvironmentProfiles} instance for the given context name.
-     * The method allows setting base, default, and active profiles if they are provided. Logs profile
-     * information based on their state.
-     * @param contextName the name of the context for which the environment profiles are created
-     * @return an initialized {@code EnvironmentProfiles} instance containing the specified
-     *         base, default, and active profiles
-     */
-    public EnvironmentProfiles createEnvironmentProfiles(String contextName) {
-        EnvironmentProfiles environmentProfiles = new EnvironmentProfiles(contextName);
-        if (getBaseProfiles() != null) {
-            if (environmentProfiles.hasBaseProfiles()) {
-                logger.info("Ignored base profiles [{}]", StringUtils.joinWithCommas(getBaseProfiles()));
-            } else {
-                environmentProfiles.setBaseProfiles(getBaseProfiles());
-            }
-        }
-        if (getDefaultProfiles() != null) {
-            environmentProfiles.setDefaultProfiles(getDefaultProfiles());
-        }
-        if (getActiveProfiles() != null) {
-            environmentProfiles.setActiveProfiles(getActiveProfiles());
-        }
-        // just for logging
-        String[] activeProfiles = environmentProfiles.getActiveProfiles();
-        if (activeProfiles.length == 0) {
-            String[] defaultProfiles = environmentProfiles.getDefaultProfiles();
-            if (defaultProfiles.length > 0) {
-                if (logger.isDebugEnabled()) {
-                    logger.debug("No active profile set, falling back to default profiles: {}",
-                            StringUtils.joinWithCommas(defaultProfiles));
-                }
-            }
-        }
-        return environmentProfiles;
-    }
-
-    /**
      * Creates and initializes a new {@link ActivityContext} instance based on the parsed rules.
      * @param ruleParsingContext the context containing all parsed configuration rules
      * @return a fully configured {@link ActivityContext}
@@ -463,11 +541,7 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
             throws BeanReferenceException, IllegalRuleException {
         DefaultActivityContext context = new DefaultActivityContext(
                 ruleParsingContext.getClassLoader(), ruleParsingContext.getApplicationAdapter(), masterService);
-        if (masterService != null) {
-            context.setName(masterService.getContextName());
-        } else if (contextConfig != null) {
-            context.setName(contextConfig.getName());
-        }
+        context.setName(resolveContextName());
         context.setDescriptionRule(ruleParsingContext.getDescriptionRule());
 
         ActivityEnvironment activityEnvironment = createActivityEnvironment(context, ruleParsingContext);
@@ -673,6 +747,8 @@ public abstract class AbstractActivityContextBuilder implements ActivityContextB
 
     @Override
     public void clear() {
+        this.environmentProfiles = null;
+        this.environmentProfilesContextName = null;
         SystemUtils.clearProperty(BASE_PATH_PROPERTY);
         SystemUtils.clearProperty(WORK_PATH_PROPERTY);
         SystemUtils.clearProperty(TEMP_PATH_PROPERTY);

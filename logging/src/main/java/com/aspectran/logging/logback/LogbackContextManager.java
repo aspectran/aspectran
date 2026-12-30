@@ -112,9 +112,10 @@ public class LogbackContextManager implements LoggingContextManager {
      * @return sorted list of {@link LoggerInfo}
      */
     @NonNull
-    public List<LoggerInfo> getLoggers(@NonNull LoggerContext loggerContext,
-                                       @Nullable String filter,
-                                       boolean configuredOnly) {
+    public List<LoggerInfo> getLoggers(
+            @NonNull LoggerContext loggerContext,
+            @Nullable String filter,
+            boolean configuredOnly) {
         String normalizedFilter = (StringUtils.hasText(filter) ? filter.trim().toLowerCase(Locale.ENGLISH) : null);
         List<LoggerInfo> result = new ArrayList<>();
         for (Logger logger : loggerContext.getLoggerList()) {
@@ -173,9 +174,10 @@ public class LogbackContextManager implements LoggingContextManager {
      * @param level the target level string, or {@code null}/{@code INHERIT}/{@code RESET} to inherit
      * @return {@code true} if updated, {@code false} if no-op
      */
-    public boolean setLoggerLevel(@NonNull LoggerContext loggerContext,
-                                  @NonNull String loggerName,
-                                  @Nullable String level) {
+    public boolean setLoggerLevel(
+            @NonNull LoggerContext loggerContext,
+            @NonNull String loggerName,
+            @Nullable String level) {
         if (!StringUtils.hasText(loggerName)) {
             throw new IllegalArgumentException("Logger name must not be empty");
         }
@@ -214,9 +216,10 @@ public class LogbackContextManager implements LoggingContextManager {
     }
 
     @Override
-    public boolean setGroupLoggerLevel(@NonNull String groupName,
-                                       @NonNull String loggerName,
-                                       @Nullable String level) {
+    public boolean setGroupLoggerLevel(
+            @NonNull String groupName,
+            @NonNull String loggerName,
+            @Nullable String level) {
         return setGroupLoggerLevel(getLoggerContext(), groupName, loggerName, level);
     }
 
@@ -228,10 +231,11 @@ public class LogbackContextManager implements LoggingContextManager {
      * @param level the target level string, or {@code null}/{@code INHERIT}/{@code RESET} to remove
      * @return {@code true} if updated
      */
-    public boolean setGroupLoggerLevel(@NonNull LoggerContext loggerContext,
-                                       @NonNull String groupName,
-                                       @NonNull String loggerName,
-                                       @Nullable String level) {
+    public boolean setGroupLoggerLevel(
+            @NonNull LoggerContext loggerContext,
+            @NonNull String groupName,
+            @NonNull String loggerName,
+            @Nullable String level) {
         if (!StringUtils.hasText(groupName)) {
             throw new IllegalArgumentException("Logging group name must not be empty");
         }

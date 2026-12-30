@@ -71,9 +71,20 @@ public final class LogbackAppenderFactory {
      * @param loggerContext the target Logback {@link LoggerContext}
      * @param aspectranConfig the resolved {@link AspectranConfig}
      */
-    public static void configure(@NonNull LoggerContext loggerContext,
-                                 @NonNull AspectranConfig aspectranConfig) {
-        LoggingConfig loggingConfig = aspectranConfig.getLoggingConfig();
+    public static void configure(
+            @NonNull LoggerContext loggerContext,
+            @NonNull AspectranConfig aspectranConfig) {
+        configure(loggerContext, aspectranConfig.getLoggingConfig());
+    }
+
+    /**
+     * Populates the given {@link LoggerContext} with standard Aspectran appenders and logger levels.
+     * @param loggerContext the target Logback {@link LoggerContext}
+     * @param loggingConfig the resolved {@link LoggingConfig}, or {@code null} for defaults
+     */
+    public static void configure(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingConfig loggingConfig) {
 
         String logsDir = resolveLogsDir();
         String archivedLogsDir = resolveArchivedLogsDir(logsDir);
@@ -146,8 +157,9 @@ public final class LogbackAppenderFactory {
      * @param loggerContext the target {@link LoggerContext}
      * @param loggingConfig the logging configuration, may be {@code null}
      */
-    public static void applyLoggerLevels(@NonNull LoggerContext loggerContext,
-                                         @Nullable LoggingConfig loggingConfig) {
+    public static void applyLoggerLevels(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingConfig loggingConfig) {
         applyLoggerLevels(loggerContext, loggingConfig, true);
     }
 
@@ -157,9 +169,10 @@ public final class LogbackAppenderFactory {
      * @param loggingConfig the logging configuration, may be {@code null}
      * @param allowOverwriteRootAndExisting whether to overwrite {@code root} or loggers with existing explicit levels
      */
-    public static void applyLoggerLevels(@NonNull LoggerContext loggerContext,
-                                         @Nullable LoggingConfig loggingConfig,
-                                         boolean allowOverwriteRootAndExisting) {
+    public static void applyLoggerLevels(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingConfig loggingConfig,
+            boolean allowOverwriteRootAndExisting) {
         if (loggingConfig == null) {
             return;
         }
@@ -203,9 +216,10 @@ public final class LogbackAppenderFactory {
      * @param loggingConfig the logging configuration, may be {@code null}
      * @param clearExisting whether to clear existing rules before applying
      */
-    public static void applyGroupLevels(@NonNull LoggerContext loggerContext,
-                                        @Nullable LoggingConfig loggingConfig,
-                                        boolean clearExisting) {
+    public static void applyGroupLevels(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingConfig loggingConfig,
+            boolean clearExisting) {
         LoggingGroupTurboFilter filter = getGroupTurboFilter(loggerContext, false);
         if (clearExisting && filter != null) {
             filter.clearAll();
@@ -218,6 +232,7 @@ public final class LogbackAppenderFactory {
             return;
         }
         filter = getGroupTurboFilter(loggerContext, true);
+        assert filter != null;
         for (String groupName : groupNames) {
             Parameters groupLevels = loggingConfig.getGroupLoggerLevels(groupName);
             if (groupLevels == null) {
@@ -252,8 +267,9 @@ public final class LogbackAppenderFactory {
      * @return the {@link LoggingGroupTurboFilter}, or {@code null} if absent and not created
      */
     @Nullable
-    public static LoggingGroupTurboFilter getGroupTurboFilter(@NonNull LoggerContext loggerContext,
-                                                              boolean createIfMissing) {
+    public static LoggingGroupTurboFilter getGroupTurboFilter(
+            @NonNull LoggerContext loggerContext,
+            boolean createIfMissing) {
         for (TurboFilter tf : loggerContext.getTurboFilterList()) {
             if (tf instanceof LoggingGroupTurboFilter groupFilter) {
                 return groupFilter;
@@ -305,18 +321,19 @@ public final class LogbackAppenderFactory {
                 "RESET".equals(normalized) || "NULL".equals(normalized));
     }
 
-    private static void configureChannel(@NonNull LoggerContext loggerContext,
-                                         @Nullable LoggingChannelConfig channelConfig,
-                                         @NonNull String appenderName,
-                                         @NonNull String childPrefix,
-                                         @NonNull String fileSuffix,
-                                         @NonNull String defaultGroup,
-                                         @NonNull String logsDir,
-                                         @NonNull String archivedLogsDir,
-                                         @NonNull Charset charset,
-                                         @NonNull String[] defaultLoggers,
-                                         @NonNull Level defaultLevel,
-                                         @NonNull String defaultPattern) {
+    private static void configureChannel(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingChannelConfig channelConfig,
+            @NonNull String appenderName,
+            @NonNull String childPrefix,
+            @NonNull String fileSuffix,
+            @NonNull String defaultGroup,
+            @NonNull String logsDir,
+            @NonNull String archivedLogsDir,
+            @NonNull Charset charset,
+            @NonNull String[] defaultLoggers,
+            @NonNull Level defaultLevel,
+            @NonNull String defaultPattern) {
         String maxFileSize = firstNonEmpty(channelConfig != null ? channelConfig.getMaxFileSize() : null,
                 LoggingDefaults.DEFAULT_MAX_FILE_SIZE);
         int maxHistory = (channelConfig != null && channelConfig.hasMaxHistory() ?
@@ -354,19 +371,20 @@ public final class LogbackAppenderFactory {
     }
 
     @NonNull
-    private static SiftingAppender createSiftingFileAppender(@NonNull LoggerContext loggerContext,
-                                                           @NonNull String appenderName,
-                                                           @NonNull String childPrefix,
-                                                           @NonNull String fileSuffix,
-                                                           @NonNull String defaultGroup,
-                                                           @NonNull String logsDir,
-                                                           @NonNull String archivedLogsDir,
-                                                           @NonNull Charset charset,
-                                                           @NonNull String maxFileSize,
-                                                           int maxHistory,
-                                                           @NonNull String totalSizeCap,
-                                                           @NonNull String pattern,
-                                                           @Nullable String customFileNamePattern) {
+    private static SiftingAppender createSiftingFileAppender(
+            @NonNull LoggerContext loggerContext,
+            @NonNull String appenderName,
+            @NonNull String childPrefix,
+            @NonNull String fileSuffix,
+            @NonNull String defaultGroup,
+            @NonNull String logsDir,
+            @NonNull String archivedLogsDir,
+            @NonNull Charset charset,
+            @NonNull String maxFileSize,
+            int maxHistory,
+            @NonNull String totalSizeCap,
+            @NonNull String pattern,
+            @Nullable String customFileNamePattern) {
         LoggingGroupDiscriminator discriminator = new LoggingGroupDiscriminator();
         discriminator.setContext(loggerContext);
         discriminator.setKey(LoggingGroupHelper.LOGGING_GROUP);
@@ -412,9 +430,10 @@ public final class LogbackAppenderFactory {
     }
 
     @NonNull
-    private static ConsoleAppender<ILoggingEvent> createConsoleAppender(@NonNull LoggerContext loggerContext,
-                                                                        @Nullable LoggingConsoleConfig consoleConfig,
-                                                                        @NonNull Charset charset) {
+    private static ConsoleAppender<ILoggingEvent> createConsoleAppender(
+            @NonNull LoggerContext loggerContext,
+            @Nullable LoggingConsoleConfig consoleConfig,
+            @NonNull Charset charset) {
         String pattern = firstNonEmpty(consoleConfig != null ? consoleConfig.getPattern() : null,
                 LoggingDefaults.DEFAULT_CONSOLE_PATTERN);
         PatternLayoutEncoder encoder = new PatternLayoutEncoder();

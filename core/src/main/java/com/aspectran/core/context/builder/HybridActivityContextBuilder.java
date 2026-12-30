@@ -114,12 +114,7 @@ public class HybridActivityContextBuilder extends AbstractActivityContextBuilder
         try {
             Assert.state(!this.active.get(), "ActivityContext is already configured");
 
-            String contextName = null;
-            if (getMasterService() != null) {
-                contextName = getMasterService().getContextName();
-            } else if (getContextConfig() != null) {
-                contextName = getContextConfig().getName();
-            }
+            String contextName = resolveContextName();
 
             try (LoggingGroupHelper.Scope ignored = (StringUtils.hasText(contextName) ?
                     LoggingGroupHelper.scope(contextName) : null)) {
@@ -136,6 +131,8 @@ public class HybridActivityContextBuilder extends AbstractActivityContextBuilder
                 }
 
                 long startTime = System.currentTimeMillis();
+
+                EnvironmentProfiles environmentProfiles = consumeEnvironmentProfiles(contextName);
 
                 ClassLoader parentClassLoader = null;
                 if (getMasterService() != null && getMasterService().getParentService() != null) {
@@ -154,8 +151,6 @@ public class HybridActivityContextBuilder extends AbstractActivityContextBuilder
                 if (applicationAdapter == null) {
                     applicationAdapter = createApplicationAdapter();
                 }
-
-                EnvironmentProfiles environmentProfiles = createEnvironmentProfiles(contextName);
 
                 RuleParsingContext ruleParsingContext = new RuleParsingContext(classLoader, applicationAdapter, environmentProfiles);
                 ruleParsingContext.prepare();
