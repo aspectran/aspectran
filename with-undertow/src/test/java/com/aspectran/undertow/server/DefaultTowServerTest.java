@@ -53,7 +53,7 @@ class DefaultTowServerTest {
     void ready() throws Exception {
         File root = new File("target/app");
         String basePath = root.getCanonicalPath();
-        System.setProperty(BASE_PATH_PROPERTY, basePath); // for logback
+        System.setProperty(BASE_PATH_PROPERTY, basePath);
         FileCopyUtils.copyDirectory(ResourceUtils.getResourceAsFile("webroot"), new File(root, "webroot"));
 
         File configFile = ResourceUtils.getResourceAsFile("config/aspectran-config.apon");

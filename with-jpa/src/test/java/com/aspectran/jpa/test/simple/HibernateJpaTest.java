@@ -40,7 +40,7 @@ class HibernateJpaTest {
             root.mkdirs();
         }
         String basePath = root.getCanonicalPath();
-        System.setProperty(BASE_PATH_PROPERTY, basePath); // for logback
+        System.setProperty(BASE_PATH_PROPERTY, basePath);
 
         File configFile = ResourceUtils.getResourceAsFile("com/aspectran/jpa/test/simple/aspectran-config-hibernate.apon");
         AspectranConfig aspectranConfig = new AspectranConfig(configFile);

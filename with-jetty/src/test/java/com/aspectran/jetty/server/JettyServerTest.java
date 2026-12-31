@@ -46,7 +46,7 @@ class JettyServerTest {
     @BeforeAll
     void ready() throws Exception {
         String basePath = baseDir.getCanonicalPath();
-        System.setProperty(BASE_PATH_PROPERTY, basePath); // for logback
+        System.setProperty(BASE_PATH_PROPERTY, basePath);
         FileCopyUtils.copyDirectory(ResourceUtils.getResourceAsFile("webroot"), new File(baseDir, "webroot"));
 
         File configFile = ResourceUtils.getResourceAsFile("config/aspectran-config.apon");

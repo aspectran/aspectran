@@ -41,7 +41,7 @@ public class DemoDaemon {
         try {
             System.setProperty(EnvironmentProfiles.ACTIVE_PROFILES_PROPERTY, "daemon");
             File baseDir = new File(ResourceUtils.getResourceAsFile(""), "../../app");
-            System.setProperty(BASE_PATH_PROPERTY, baseDir.getCanonicalPath()); // for logback
+            System.setProperty(BASE_PATH_PROPERTY, baseDir.getCanonicalPath());
             String[] args2 = { baseDir.getCanonicalPath(), "config/aspectran-config.apon" };
             DefaultDaemon.main(args2);
         } catch (Exception e) {
