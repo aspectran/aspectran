@@ -46,7 +46,7 @@ public class AboutMe {
                 pkg.getImplementationVersion() != null) {
             VERSION = pkg.getImplementationVersion();
         } else {
-            VERSION = System.getProperty("aspectran.version", "9.9.x");
+            VERSION = System.getProperty("aspectran.version", "9.10.x");
         }
 
         POWERED_BY = "Powered by Aspectran " + VERSION;
