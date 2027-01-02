@@ -60,29 +60,29 @@ public class ActivityLauncherJob implements Job {
             ScheduledJobRule jobRule = (ScheduledJobRule)jobDataMap.get(JOB_RULE_DATA_KEY);
             SchedulerService service = (SchedulerService)jobDataMap.get(SERVICE_DATA_KEY);
             if (service.isActive() && !jobRule.isDisabled() && !jobRule.getScheduleRule().isDisabled()) {
-                if (service.getLoggingGroup() != null) {
-                    LoggingGroupHelper.set(service.getLoggingGroup());
-                }
-
-                String lockKey = null;
-                ScheduledJobLockProvider lockProvider = service.getJobLockProvider();
-                if (lockProvider != null && !jobRule.isIsolated() && !jobRule.getScheduleRule().isIsolated()) {
-                    lockKey = getLockKey(service, jobRule, jobExecutionContext);
-                    if (!lockProvider.lock(lockKey)) {
-                        if (logger.isDebugEnabled()) {
-                            logger.debug("Skipping execution of scheduled job '{}' as it is already locked by another node",
-                                    lockKey);
+                String loggingGroup = service.getLoggingGroup();
+                try (LoggingGroupHelper.Scope ignored =
+                             (loggingGroup != null ? LoggingGroupHelper.scope(loggingGroup) : null)) {
+                    String lockKey = null;
+                    ScheduledJobLockProvider lockProvider = service.getJobLockProvider();
+                    if (lockProvider != null && !jobRule.isIsolated() && !jobRule.getScheduleRule().isIsolated()) {
+                        lockKey = getLockKey(service, jobRule, jobExecutionContext);
+                        if (!lockProvider.lock(lockKey)) {
+                            if (logger.isDebugEnabled()) {
+                                logger.debug("Skipping execution of scheduled job '{}' as it is already locked by another node",
+                                        lockKey);
+                            }
+                            return;
                         }
-                        return;
                     }
-                }
 
-                try {
-                    Activity activity = perform(service.getActivityContext(), jobExecutionContext, jobRule.getTransletName());
-                    jobExecutionContext.setResult(activity);
-                } finally {
-                    if (lockKey != null) {
-                        lockProvider.unlock(lockKey);
+                    try {
+                        Activity activity = perform(service.getActivityContext(), jobExecutionContext, jobRule.getTransletName());
+                        jobExecutionContext.setResult(activity);
+                    } finally {
+                        if (lockKey != null) {
+                            lockProvider.unlock(lockKey);
+                        }
                     }
                 }
             }

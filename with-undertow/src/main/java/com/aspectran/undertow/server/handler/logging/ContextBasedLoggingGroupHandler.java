@@ -15,6 +15,7 @@
  */
 package com.aspectran.undertow.server.handler.logging;
 
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import io.undertow.server.ExchangeCompletionListener;
 import io.undertow.server.HttpHandler;
 import io.undertow.server.HttpServerExchange;
@@ -69,12 +70,16 @@ public class ContextBasedLoggingGroupHandler implements HttpHandler {
     public void handleRequest(@NonNull HttpServerExchange exchange) throws Exception {
         if (ExchangeLoggingGroupHelper.get(exchange) == null) {
             String groupName = resolveGroupName(exchange.getRequestPath());
-            if (groupName != null) {
-                ExchangeLoggingGroupHelper.setTo(exchange, groupName);
-                exchange.addExchangeCompleteListener(exchangeCompletionListener);
+            ExchangeLoggingGroupHelper.setTo(exchange, groupName);
+            exchange.addExchangeCompleteListener(exchangeCompletionListener);
+            try {
+                handler.handleRequest(exchange);
+            } finally {
+                LoggingGroupHelper.clear();
             }
+        } else {
+            handler.handleRequest(exchange);
         }
-        handler.handleRequest(exchange);
     }
 
     @Nullable

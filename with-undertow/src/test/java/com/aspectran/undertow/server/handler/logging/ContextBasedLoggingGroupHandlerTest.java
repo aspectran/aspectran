@@ -18,6 +18,7 @@ package com.aspectran.undertow.server.handler.logging;
 import com.aspectran.utils.logging.LoggingGroupHelper;
 import com.aspectran.utils.wildcard.IncludeExcludeParameters;
 import com.aspectran.utils.wildcard.IncludeExcludeWildcardPatterns;
+import io.undertow.server.ExchangeCompletionListener;
 import io.undertow.server.HttpHandler;
 import io.undertow.server.HttpServerExchange;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Test cases for {@link ContextBasedLoggingGroupHandler} and override precedence with
@@ -79,6 +81,92 @@ class ContextBasedLoggingGroupHandlerTest {
 
         assertEquals("examples2", invokeWithPath(pathHandler, seenGroup, "/examples/rest/hello"));
         assertEquals("examples", invokeWithPath(pathHandler, seenGroup, "/examples/web/index"));
+    }
+
+    @Test
+    void testUnmatchedPathClearsStaleThreadLocal() throws Exception {
+        Map<String, String> mappings = Map.of(
+                "/jpetstore", "jpetstore",
+                "/petclinic", "petclinic"
+        );
+
+        AtomicReference<String> seenGroup = new AtomicReference<>();
+        HttpHandler terminal = exchange -> seenGroup.set(LoggingGroupHelper.get());
+        ContextBasedLoggingGroupHandler handler = new ContextBasedLoggingGroupHandler(terminal, mappings);
+
+        LoggingGroupHelper.set("jpetstore");
+        assertNull(invokeWithPath(handler, seenGroup, "/a/a.js"));
+        assertNull(LoggingGroupHelper.get());
+    }
+
+    @Test
+    void testCompletionListenerRetainsDuringProceedAndClearsAfter() {
+        HttpServerExchange exchange = new HttpServerExchange(null);
+        ExchangeLoggingGroupHelper.setTo(exchange, "petclinic");
+        LoggingGroupHelper.clear();
+
+        AtomicReference<String> seenDuringAccessLog = new AtomicReference<>();
+        ExchangeCompletionListener.NextListener nextListener = () -> seenDuringAccessLog.set(LoggingGroupHelper.get());
+
+        LoggingGroupCompletionListener listener = new LoggingGroupCompletionListener();
+        listener.exchangeEvent(exchange, nextListener);
+
+        assertEquals("petclinic", seenDuringAccessLog.get());
+        assertNull(LoggingGroupHelper.get());
+    }
+
+    @Test
+    void testLoggingGroupAssistHandlerRestoresPreviousThreadLocal() throws Exception {
+        HttpServerExchange exchange = new HttpServerExchange(null);
+        ExchangeLoggingGroupHelper.setTo(exchange, "petclinic");
+        LoggingGroupHelper.clear();
+
+        AtomicReference<String> seenInsideHandler = new AtomicReference<>();
+        LoggingGroupAssistHandler assistHandler = new LoggingGroupAssistHandler(ex ->
+                seenInsideHandler.set(LoggingGroupHelper.get()));
+
+        assistHandler.handleRequest(exchange);
+
+        assertEquals("petclinic", seenInsideHandler.get());
+        assertNull(LoggingGroupHelper.get());
+    }
+
+    @Test
+    void testHandlersClearThreadLocalAfterReturningForAsyncDispatch() throws Exception {
+        Map<String, String> contextMappings = Map.of(
+                "/", "root",
+                "/examples", "examples"
+        );
+        Map<String, IncludeExcludeWildcardPatterns> patternOverrides = Map.of(
+                "examples2", IncludeExcludeWildcardPatterns.of(
+                        new IncludeExcludeParameters("+: /examples/rest/**"), '/')
+        );
+
+        AtomicReference<String> seenInsideContextHandler = new AtomicReference<>();
+        HttpServerExchange contextExchange = new HttpServerExchange(null);
+        contextExchange.setRequestPath("/examples/web/index");
+
+        ContextBasedLoggingGroupHandler contextHandler = new ContextBasedLoggingGroupHandler(
+                ex -> seenInsideContextHandler.set(LoggingGroupHelper.get()), contextMappings);
+        contextHandler.handleRequest(contextExchange);
+
+        assertEquals("examples", seenInsideContextHandler.get());
+        assertNull(LoggingGroupHelper.get(), "ContextBasedLoggingGroupHandler must clear ThreadLocal on return");
+        assertEquals("examples", ExchangeLoggingGroupHelper.get(contextExchange));
+
+        AtomicReference<String> seenInsidePathHandler = new AtomicReference<>();
+        HttpServerExchange pathExchange = new HttpServerExchange(null);
+        pathExchange.setRequestPath("/examples/rest/hello");
+
+        PathBasedLoggingGroupHandler pathHandler = new PathBasedLoggingGroupHandler(
+                new ContextBasedLoggingGroupHandler(
+                        ex -> seenInsidePathHandler.set(LoggingGroupHelper.get()), contextMappings),
+                patternOverrides);
+        pathHandler.handleRequest(pathExchange);
+
+        assertEquals("examples2", seenInsidePathHandler.get());
+        assertNull(LoggingGroupHelper.get(), "PathBasedLoggingGroupHandler must clear ThreadLocal on return");
+        assertEquals("examples2", ExchangeLoggingGroupHelper.get(pathExchange));
     }
 
     private String invokeWithPath(HttpHandler handler,

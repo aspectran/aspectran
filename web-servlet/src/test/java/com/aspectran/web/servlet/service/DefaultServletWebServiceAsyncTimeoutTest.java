@@ -23,6 +23,7 @@ import com.aspectran.core.context.rule.type.FormatType;
 import com.aspectran.test.web.servlet.ServletWebAspectranTest;
 import com.aspectran.test.web.servlet.mock.MockHttpServletRequest;
 import com.aspectran.test.web.servlet.mock.MockHttpServletResponse;
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
@@ -44,6 +45,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -144,14 +146,52 @@ class DefaultServletWebServiceAsyncTimeoutTest {
         assertEquals("fast-ok", response.getContentAsString());
     }
 
+    @Test
+    void testLoggingGroupPropagatedAndClearedInAsyncDispatch(
+            @NonNull DefaultServletWebService webService) throws Exception {
+        TimeoutTestController controller = webService.getActivityContext().getBeanRegistry()
+                .getBean(TimeoutTestController.class);
+        controller.reset();
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        JettyStyleAsyncContext asyncContext = new JettyStyleAsyncContext(response);
+        MockHttpServletRequest request = new AsyncMockHttpServletRequest(asyncContext, "/async-timeout/logging-group");
+        asyncContext.setRequest(request);
+
+        try (LoggingGroupHelper.Scope ignored = LoggingGroupHelper.scope("orders")) {
+            webService.service(request, response);
+        }
+        assertNull(LoggingGroupHelper.get());
+
+        AtomicReference<String> afterWorker = new AtomicReference<>("unset");
+        Thread workerThread = new Thread(() -> {
+            try {
+                asyncContext.runStartedTask();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                afterWorker.set(LoggingGroupHelper.get());
+            }
+        }, "async-logging-worker");
+        workerThread.start();
+        workerThread.join(5000);
+
+        assertEquals("orders", controller.capturedLoggingGroup.get());
+        assertNull(afterWorker.get());
+        assertEquals(200, response.getStatus());
+        assertEquals("orders", response.getContentAsString());
+    }
+
     @Component
     @Bean
     public static class TimeoutTestController {
 
         volatile CountDownLatch sleepingLatch = new CountDownLatch(1);
+        final AtomicReference<String> capturedLoggingGroup = new AtomicReference<>();
 
         void reset() {
             sleepingLatch = new CountDownLatch(1);
+            capturedLoggingGroup.set(null);
         }
 
         @RequestToGet(value = "/async-timeout/slow", timeout = 200L)
@@ -171,6 +211,14 @@ class DefaultServletWebServiceAsyncTimeoutTest {
         @Transform(FormatType.TEXT)
         public String fast() {
             return "fast-ok";
+        }
+
+        @RequestToGet(value = "/async-timeout/logging-group", timeout = 2000L)
+        @Transform(FormatType.TEXT)
+        public String loggingGroup() {
+            String group = LoggingGroupHelper.get();
+            capturedLoggingGroup.set(group);
+            return String.valueOf(group);
         }
 
     }

@@ -15,6 +15,7 @@
  */
 package com.aspectran.undertow.server.handler.logging;
 
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import io.undertow.server.ExchangeCompletionListener;
 import io.undertow.server.HttpServerExchange;
 import org.jspecify.annotations.NonNull;
@@ -31,7 +32,8 @@ public class LoggingGroupCompletionListener implements ExchangeCompletionListene
 
     /**
      * Called when the request-response exchange is complete. This implementation
-     * clears the current logging group.
+     * restores the logging group for outer completion listeners (such as access logging)
+     * and clears the current thread's logging group afterward.
      * @param exchange the HTTP server exchange
      * @param nextListener the next listener in the chain
      */
@@ -39,8 +41,9 @@ public class LoggingGroupCompletionListener implements ExchangeCompletionListene
     public void exchangeEvent(@NonNull HttpServerExchange exchange, @NonNull NextListener nextListener) {
         try {
             ExchangeLoggingGroupHelper.setFrom(exchange);
-        } finally {
             nextListener.proceed();
+        } finally {
+            LoggingGroupHelper.clear();
         }
     }
 

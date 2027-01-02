@@ -17,6 +17,7 @@ package com.aspectran.netty.server.handler.logging;
 
 import com.aspectran.utils.StringUtils;
 import com.aspectran.utils.apon.AponParseException;
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import com.aspectran.utils.wildcard.IncludeExcludeParameters;
 import com.aspectran.utils.wildcard.IncludeExcludeWildcardPatterns;
 import io.netty.channel.ChannelHandler;
@@ -116,11 +117,15 @@ public class PathBasedLoggingGroupHandler extends ChannelInboundHandlerAdapter {
             int queryIndex = uri.indexOf('?');
             String path = (queryIndex != -1 ? uri.substring(0, queryIndex) : uri);
             String groupName = resolveGroupName(path);
-            if (groupName != null) {
-                ChannelLoggingGroupHelper.setTo(ctx.channel(), groupName);
+            ChannelLoggingGroupHelper.setTo(ctx.channel(), groupName);
+            try {
+                ctx.fireChannelRead(msg);
+            } finally {
+                LoggingGroupHelper.clear();
             }
+        } else {
+            ctx.fireChannelRead(msg);
         }
-        ctx.fireChannelRead(msg);
     }
 
 }

@@ -205,10 +205,7 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
                 ClassLoader webServiceClassLoader = new WebServiceClassLoader(getActivityContext().getClassLoader());
                 towServletContext.setClassLoader(webServiceClassLoader);
 
-                if (hasLoggingGroupHandlerWrapper() || !towServletContext.isRootContext() ||
-                        StringUtils.hasText(towServletContext.getLoggingGroup())) {
-                    towServletContext.addOuterHandlerChainWrapper(new LoggingGroupAssistHandlerWrapper());
-                }
+                towServletContext.addOuterHandlerChainWrapper(new LoggingGroupAssistHandlerWrapper());
 
                 DeploymentManager manager = servletContainer.addDeployment(towServletContext);
                 manager.deploy();
@@ -243,8 +240,14 @@ public class ServletRequestHandlerFactory extends AbstractRequestHandlerFactory 
         if (StringUtils.hasText(towServletContext.getLoggingGroup())) {
             return towServletContext.getLoggingGroup();
         }
-        if (rootWebService != null && StringUtils.hasText(rootWebService.getContextName())) {
-            return rootWebService.getContextName();
+        if (rootWebService != null) {
+            if (StringUtils.hasText(rootWebService.getContextName())) {
+                return rootWebService.getContextName();
+            }
+            if (rootWebService.getActivityContext() != null &&
+                    StringUtils.hasText(rootWebService.getActivityContext().getName())) {
+                return rootWebService.getActivityContext().getName();
+            }
         }
         String cp = towServletContext.getContextPath();
         if (StringUtils.hasText(cp) && !"/".equals(cp)) {

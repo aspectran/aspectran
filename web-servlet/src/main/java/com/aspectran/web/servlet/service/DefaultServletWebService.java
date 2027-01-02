@@ -29,6 +29,7 @@ import com.aspectran.utils.DurationUtils;
 import com.aspectran.utils.ExceptionUtils;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.utils.ToStringBuilder;
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import com.aspectran.utils.thread.ThreadContextHelper;
 import com.aspectran.web.service.WebService;
 import com.aspectran.web.servlet.activity.ServletWebActivity;
@@ -160,6 +161,7 @@ public class DefaultServletWebService extends AbstractServletWebService {
         }
 
         final AsyncState asyncState = new AsyncState();
+        final String loggingGroup = LoggingGroupHelper.get();
 
         asyncContext.addListener(new AsyncListener() {
             @Override
@@ -169,36 +171,40 @@ public class DefaultServletWebService extends AbstractServletWebService {
 
             @Override
             public void onTimeout(AsyncEvent asyncEvent) {
-                handleAsyncCallback(activity, asyncState, asyncEvent.getAsyncContext(), "on timeout", () -> {
-                    Long timeout = activity.getTimeout();
-                    String msg = (timeout != null && timeout > 0L ?
-                            "Request execution timed out after " + timeout + " ms" :
-                            "Async execution timed out");
-                    activity.markTimedOut(msg);
-                    logger.warn("{}: {}", msg, activity.getFullRequestName());
-                    asyncState.interruptWorker();
-                    if (!activity.getResponse().isCommitted()) {
-                        sendError(activity.getResponse(), HttpServletResponse.SC_GATEWAY_TIMEOUT, null);
-                    }
-                });
+                try (LoggingGroupHelper.Scope ignored = LoggingGroupHelper.scope(loggingGroup)) {
+                    handleAsyncCallback(activity, asyncState, asyncEvent.getAsyncContext(), "on timeout", () -> {
+                        Long timeout = activity.getTimeout();
+                        String msg = (timeout != null && timeout > 0L ?
+                                "Request execution timed out after " + timeout + " ms" :
+                                "Async execution timed out");
+                        activity.markTimedOut(msg);
+                        logger.warn("{}: {}", msg, activity.getFullRequestName());
+                        asyncState.interruptWorker();
+                        if (!activity.getResponse().isCommitted()) {
+                            sendError(activity.getResponse(), HttpServletResponse.SC_GATEWAY_TIMEOUT, null);
+                        }
+                    });
+                }
             }
 
             @Override
             public void onError(AsyncEvent asyncEvent) {
-                handleAsyncCallback(activity, asyncState, asyncEvent.getAsyncContext(), "on error", () -> {
-                    Throwable t = asyncEvent.getThrowable();
-                    if (t != null) {
-                        logger.error("Async error occurred while processing request: {}",
-                                activity.getFullRequestName(), t);
-                    } else {
-                        logger.error("Async error occurred while processing request: {}",
-                                activity.getFullRequestName());
-                    }
-                    asyncState.interruptWorker();
-                    if (!activity.getResponse().isCommitted()) {
-                        sendError(activity.getResponse(), HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null);
-                    }
-                });
+                try (LoggingGroupHelper.Scope ignored = LoggingGroupHelper.scope(loggingGroup)) {
+                    handleAsyncCallback(activity, asyncState, asyncEvent.getAsyncContext(), "on error", () -> {
+                        Throwable t = asyncEvent.getThrowable();
+                        if (t != null) {
+                            logger.error("Async error occurred while processing request: {}",
+                                    activity.getFullRequestName(), t);
+                        } else {
+                            logger.error("Async error occurred while processing request: {}",
+                                    activity.getFullRequestName());
+                        }
+                        asyncState.interruptWorker();
+                        if (!activity.getResponse().isCommitted()) {
+                            sendError(activity.getResponse(), HttpServletResponse.SC_INTERNAL_SERVER_ERROR, null);
+                        }
+                    });
+                }
             }
 
             @Override
@@ -208,7 +214,7 @@ public class DefaultServletWebService extends AbstractServletWebService {
         });
         asyncContext.start(() -> {
             asyncState.workerThread.set(Thread.currentThread());
-            try {
+            try (LoggingGroupHelper.Scope ignored = LoggingGroupHelper.scope(loggingGroup)) {
                 perform(activity, asyncState);
             } finally {
                 asyncState.workerThread.set(null);

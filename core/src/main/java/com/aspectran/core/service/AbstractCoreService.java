@@ -106,6 +106,7 @@ public abstract class AbstractCoreService extends AbstractServiceLifeCycle imple
 
         this.derived = derived;
         if (parentService != null && derived) {
+            setContextName(parentService.getContextName());
             setAspectranConfig(parentService.getAspectranConfig());
             setActivityContext(parentService.getActivityContext());
         }

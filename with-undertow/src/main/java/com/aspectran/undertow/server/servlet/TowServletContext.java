@@ -30,6 +30,7 @@ import io.undertow.servlet.util.ImmediateInstanceFactory;
 import jakarta.servlet.ServletContainerInitializer;
 import org.apache.jasper.servlet.JspServlet;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -125,7 +126,7 @@ public class TowServletContext extends DeploymentInfo implements ActivityContext
      * Sets the logging group name for this servlet context.
      * @param loggingGroup the logging group name
      */
-    public void setLoggingGroup(String loggingGroup) {
+    public void setLoggingGroup(@Nullable String loggingGroup) {
         this.loggingGroup = loggingGroup;
     }
 

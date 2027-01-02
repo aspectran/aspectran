@@ -15,6 +15,7 @@
  */
 package com.aspectran.undertow.server.handler.logging;
 
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import com.aspectran.utils.wildcard.IncludeExcludeWildcardPatterns;
 import io.undertow.server.ExchangeCompletionListener;
 import io.undertow.server.HttpHandler;
@@ -60,7 +61,11 @@ public class PathBasedLoggingGroupHandler implements HttpHandler {
         ExchangeLoggingGroupHelper.setTo(exchange, groupName);
 
         exchange.addExchangeCompleteListener(exchangeCompletionListener);
-        handler.handleRequest(exchange);
+        try {
+            handler.handleRequest(exchange);
+        } finally {
+            LoggingGroupHelper.clear();
+        }
     }
 
     /**

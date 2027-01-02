@@ -183,14 +183,14 @@ public class NettyWebSocketHandler extends SimpleChannelInboundHandler<WebSocket
 
     private void dispatchTask(Runnable task) {
         String groupName = ChannelLoggingGroupHelper.get(session.getChannel());
-        Runnable wrappedTask = (groupName != null ? () -> {
+        Runnable wrappedTask = () -> {
             LoggingGroupHelper.set(groupName);
             try {
                 task.run();
             } finally {
                 LoggingGroupHelper.clear();
             }
-        } : task);
+        };
         if (requestExecutor != null && !requestExecutor.isShutdown()) {
             requestExecutor.submit(wrappedTask);
         } else {

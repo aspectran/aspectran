@@ -547,7 +547,7 @@ public class NettyContext extends AbstractLifeCycle implements ActivityContextAw
      * Sets the logging group name for this context.
      * @param loggingGroup the logging group name
      */
-    public void setLoggingGroup(String loggingGroup) {
+    public void setLoggingGroup(@Nullable String loggingGroup) {
         this.loggingGroup = loggingGroup;
     }
 

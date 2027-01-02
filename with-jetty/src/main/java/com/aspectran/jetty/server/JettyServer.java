@@ -17,6 +17,7 @@ package com.aspectran.jetty.server;
 
 import com.aspectran.core.component.bean.ablility.DisposableBean;
 import com.aspectran.core.component.bean.ablility.InitializableBean;
+import com.aspectran.jetty.server.handler.LoggingGroupRequestLog;
 import com.aspectran.jetty.server.servlet.JettyWebAppContext;
 import com.aspectran.utils.StringUtils;
 import com.aspectran.web.servlet.service.ServletWebService;
@@ -26,6 +27,7 @@ import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.NetworkConnectionLimit;
 import org.eclipse.jetty.server.NetworkConnector;
+import org.eclipse.jetty.server.RequestLog;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.handler.ContextHandler;
 import org.eclipse.jetty.server.handler.StatisticsHandler;
@@ -191,6 +193,15 @@ public class JettyServer extends Server implements InitializableBean, Disposable
             return webAppContext.getSessionHandler();
         }
         return null;
+    }
+
+    @Override
+    public void setRequestLog(RequestLog requestLog) {
+        if (requestLog != null && !(requestLog instanceof LoggingGroupRequestLog)) {
+            super.setRequestLog(new LoggingGroupRequestLog(requestLog));
+        } else {
+            super.setRequestLog(requestLog);
+        }
     }
 
     /**

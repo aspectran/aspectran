@@ -15,6 +15,7 @@
  */
 package com.aspectran.undertow.server.handler.logging;
 
+import com.aspectran.utils.logging.LoggingGroupHelper;
 import io.undertow.server.HttpHandler;
 import io.undertow.server.HttpServerExchange;
 import org.jspecify.annotations.NonNull;
@@ -42,14 +43,19 @@ public class LoggingGroupAssistHandler implements HttpHandler  {
 
     /**
      * Handles the request by setting the logging group from the exchange and then
-     * delegating to the next handler.
+     * delegating to the next handler, restoring the previous thread-local state afterward.
      * @param exchange the HTTP server exchange
      * @throws Exception if an error occurs during request processing
      */
     @Override
     public void handleRequest(@NonNull HttpServerExchange exchange) throws Exception {
+        String previous = LoggingGroupHelper.get();
         ExchangeLoggingGroupHelper.setFrom(exchange);
-        handler.handleRequest(exchange);
+        try {
+            handler.handleRequest(exchange);
+        } finally {
+            LoggingGroupHelper.set(previous);
+        }
     }
 
 }

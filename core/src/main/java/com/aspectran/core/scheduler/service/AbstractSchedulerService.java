@@ -32,6 +32,7 @@ import com.aspectran.core.service.CoreServiceHolder;
 import com.aspectran.utils.Assert;
 import com.aspectran.utils.StringUtils;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.quartz.CronScheduleBuilder;
 import org.quartz.JobBuilder;
 import org.quartz.JobDataMap;
@@ -136,7 +137,7 @@ public abstract class AbstractSchedulerService extends AbstractServiceLifeCycle 
      * Sets the logging group name for this service.
      * @param loggingGroup the logging group name
      */
-    public void setLoggingGroup(String loggingGroup) {
+    public void setLoggingGroup(@Nullable String loggingGroup) {
         this.loggingGroup = loggingGroup;
     }
 

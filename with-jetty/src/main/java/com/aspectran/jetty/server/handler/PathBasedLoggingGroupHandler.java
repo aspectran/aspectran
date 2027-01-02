@@ -38,6 +38,12 @@ import java.util.Map;
  */
 public class PathBasedLoggingGroupHandler extends Handler.Wrapper {
 
+    /**
+     * Request attribute key for storing the resolved logging group name.
+     */
+    public static final String LOGGING_GROUP_ATTRIBUTE =
+            PathBasedLoggingGroupHandler.class.getName() + ".LOGGING_GROUP";
+
     private Map<String, IncludeExcludeWildcardPatterns> pathPatternsByGroupName;
 
     /**
@@ -93,12 +99,18 @@ public class PathBasedLoggingGroupHandler extends Handler.Wrapper {
 
         String groupName = resolveGroupName(request);
         if (groupName != null) {
-            LoggingGroupHelper.set(groupName);
+            request.setAttribute(LOGGING_GROUP_ATTRIBUTE, groupName);
         } else {
-            LoggingGroupHelper.clear();
+            request.removeAttribute(LOGGING_GROUP_ATTRIBUTE);
         }
 
-        return next.handle(request, response, callback);
+        String previous = LoggingGroupHelper.get();
+        LoggingGroupHelper.set(groupName);
+        try {
+            return next.handle(request, response, callback);
+        } finally {
+            LoggingGroupHelper.set(previous);
+        }
     }
 
     /**

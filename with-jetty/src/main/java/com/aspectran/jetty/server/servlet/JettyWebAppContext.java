@@ -39,6 +39,7 @@ import org.eclipse.jetty.util.resource.Resource;
 import org.eclipse.jetty.util.resource.ResourceFactory;
 import org.eclipse.jetty.util.resource.Resources;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -77,6 +78,8 @@ public class JettyWebAppContext extends WebAppContext implements ActivityContext
     private MultipartConfigElement multipartConfig;
 
     private DefaultServletWebService rootWebService;
+
+    private String loggingGroup;
 
     @NonNull
     private ActivityContext getActivityContext() {
@@ -340,6 +343,51 @@ public class JettyWebAppContext extends WebAppContext implements ActivityContext
                 }
             });
         }
+    }
+
+    /**
+     * Returns the explicit logging group name configured for this web application context.
+     * @return the logging group name, or {@code null} if not explicitly set
+     */
+    @Nullable
+    public String getLoggingGroup() {
+        return loggingGroup;
+    }
+
+    /**
+     * Sets the logging group name for this web application context.
+     * @param loggingGroup the logging group name
+     */
+    public void setLoggingGroup(@Nullable String loggingGroup) {
+        this.loggingGroup = loggingGroup;
+    }
+
+    /**
+     * Resolves the effective logging group name for this web application context.
+     * <p>Checks the explicit {@link #getLoggingGroup()}, then the underlying
+     * {@link DefaultServletWebService}'s context name or {@link ActivityContext} name,
+     * and finally falls back to the non-root context path without the leading slash.</p>
+     * @return the resolved logging group name, or {@code null} if none applies
+     */
+    @Nullable
+    public String resolveLoggingGroup() {
+        if (StringUtils.hasText(loggingGroup)) {
+            return loggingGroup;
+        }
+        if (rootWebService != null) {
+            if (StringUtils.hasText(rootWebService.getContextName())) {
+                return rootWebService.getContextName();
+            }
+            if (rootWebService.getActivityContext() != null &&
+                    StringUtils.hasText(rootWebService.getActivityContext().getName())) {
+                return rootWebService.getActivityContext().getName();
+            }
+        }
+        String cp = getContextPath();
+        if (StringUtils.hasText(cp) && !"/".equals(cp)) {
+            return (cp.startsWith("/") ? cp.substring(1) : cp);
+        }
+        return null;
     }
 
     /**

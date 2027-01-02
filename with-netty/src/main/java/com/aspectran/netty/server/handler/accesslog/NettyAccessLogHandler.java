@@ -263,21 +263,19 @@ public class NettyAccessLogHandler extends ChannelDuplexHandler {
                 }
 
                 String groupName = ChannelLoggingGroupHelper.get(ctx.channel());
-                if (groupName != null) {
-                    LoggingGroupHelper.set(groupName);
-                    try {
-                        logger.info(sb.toString());
-                    } finally {
-                        LoggingGroupHelper.clear();
-                    }
-                } else {
+                String previousGroup = LoggingGroupHelper.get();
+                LoggingGroupHelper.set(groupName);
+                try {
                     logger.info(sb.toString());
+                } finally {
+                    LoggingGroupHelper.set(previousGroup);
                 }
             }
         }
         super.write(ctx, msg, promise);
     }
 
+    @NonNull
     private List<LogElement> parseFormatString(String format) {
         if ("common".equalsIgnoreCase(format)) {
             format = "%h - - %t \"%r\" %s %b";

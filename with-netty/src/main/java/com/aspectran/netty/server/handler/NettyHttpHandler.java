@@ -278,9 +278,7 @@ public class NettyHttpHandler extends SimpleChannelInboundHandler<FullHttpReques
                 }
 
                 String wsGroup = ChannelLoggingGroupHelper.get(ctx.channel());
-                if (wsGroup != null) {
-                    LoggingGroupHelper.set(wsGroup);
-                }
+                LoggingGroupHelper.set(wsGroup);
                 try {
                     listener.onOpen(session);
                 } catch (Exception e) {
@@ -288,9 +286,7 @@ public class NettyHttpHandler extends SimpleChannelInboundHandler<FullHttpReques
                     session.close(1011, "Internal error");
                     return;
                 } finally {
-                    if (wsGroup != null) {
-                        LoggingGroupHelper.clear();
-                    }
+                    LoggingGroupHelper.clear();
                 }
 
                 ChannelPipeline pipeline = ctx.pipeline();
